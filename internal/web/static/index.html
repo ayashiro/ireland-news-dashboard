@@ -10,7 +10,8 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" crossorigin src="/assets/index-DK7F5bkK.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CZqb6G-1.css">
   </head>
   <body>
     <header class="topbar">
@@ -23,7 +24,6 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <span id="dbBadge" class="meta-pill">Firestore: loading...</span>
           <button id="refreshBtn" class="btn-refresh" type="button">
             <span class="refresh-icon" aria-hidden="true">↻</span>
             <span>再読み込み</span>
@@ -33,26 +33,10 @@
     </header>
 
     <main class="container main-content">
-      <section class="controls-card" aria-label="エディションと絞り込み">
+      <section class="controls-card" aria-label="エディション選択">
         <div class="control-group">
-          <div class="control-label">エディション</div>
-          <div id="editionTabs" class="pill-row" role="tablist" aria-label="エディション選択"></div>
-        </div>
-
-        <div class="control-row">
-          <div class="control-group grow">
-            <div class="control-label">カテゴリ</div>
-            <div id="categoryFilters" class="pill-row"></div>
-          </div>
-          <div class="search-box">
-            <label for="searchInput" class="sr-only">キーワード検索</label>
-            <input
-              id="searchInput"
-              type="search"
-              placeholder="キーワードで絞り込み（見出し・本文・媒体）"
-              autocomplete="off"
-            />
-          </div>
+          <label for="editionSelect" class="control-label">エディション</label>
+          <select id="editionSelect" class="edition-select" aria-label="エディション選択"></select>
         </div>
       </section>
 
@@ -65,11 +49,10 @@
 
     <footer class="footer">
       <div class="container footer-inner">
-        <span>Powered by Cloud Run &amp; Cloud Firestore</span>
+        <span>Ireland News Dashboard</span>
         <span id="fetchedAtLabel"></span>
       </div>
     </footer>
 
-    <script src="/app.js" defer></script>
   </body>
 </html>

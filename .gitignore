@@ -6,6 +6,11 @@ dist/
 *.out
 *.test
 
+# Frontend dependencies & logs
+node_modules/
+npm-debug.log*
+.vite/
+
 # Environment & secret files
 .env
 .env.*

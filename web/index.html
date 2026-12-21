@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ireland News Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">☘</div>
+          <div>
+            <h1>Ireland News Dashboard</h1>
+            <p class="subtitle">アイルランド生活ニュース・エディション一覧</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="refreshBtn" class="btn-refresh" type="button">
+            <span class="refresh-icon" aria-hidden="true">↻</span>
+            <span>再読み込み</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container main-content">
+      <section class="controls-card" aria-label="エディション選択">
+        <div class="control-group">
+          <label for="editionSelect" class="control-label">エディション</label>
+          <select id="editionSelect" class="edition-select" aria-label="エディション選択"></select>
+        </div>
+      </section>
+
+      <section id="editionSummary" class="edition-summary hidden" aria-live="polite"></section>
+
+      <section id="statusBanner" class="status-banner hidden" role="status"></section>
+
+      <section id="newsGrid" class="news-grid" aria-label="ニュース一覧"></section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <span>Ireland News Dashboard</span>
+        <span id="fetchedAtLabel"></span>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

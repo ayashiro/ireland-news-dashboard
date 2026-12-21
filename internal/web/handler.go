@@ -14,7 +14,7 @@ import (
 	"github.com/ayashiro/ireland-news-dashboard/internal/firestore"
 )
 
-//go:embed static/*
+//go:embed all:static
 var staticFiles embed.FS
 
 // Config configures the web handler.
@@ -117,7 +117,7 @@ func (h *Handler) handleEditions(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.cfg.Logger.Error("failed to fetch editions", "error", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{
-			"error": "Firestore からエディションを読み込めませんでした",
+			"error": "エディションを読み込めませんでした",
 		})
 		return
 	}
