@@ -8,6 +8,7 @@ steps:
       - |
         set -eu
         npm ci
+        npm test
         npm run build
 
   - id: unit-tests

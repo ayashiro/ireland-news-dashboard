@@ -55,8 +55,9 @@ Then open http://localhost:5173 in your browser. Requests to `/api/*` and `/heal
 ## Building & Testing
 
 ```sh
-# Frontend typecheck and production build (outputs to internal/web/static/)
+# Frontend unit tests, typecheck, and production build (outputs to internal/web/static/)
 cd web
+npm test
 npm run typecheck
 npm run build
 
