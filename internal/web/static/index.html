@@ -7,11 +7,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&family=Noto+Sans+JP:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="/assets/index-DK7F5bkK.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CZqb6G-1.css">
+    <script type="module" crossorigin src="/assets/index-CcqRObMk.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-C65a-2Ho.css">
   </head>
   <body>
     <header class="topbar">
@@ -24,22 +24,61 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <button id="refreshBtn" class="btn-refresh" type="button">
-            <span class="refresh-icon" aria-hidden="true">↻</span>
-            <span>再読み込み</span>
-          </button>
+          <div id="editionPicker" class="edition-picker">
+            <md-outlined-button
+              id="editionPickerBtn"
+              class="edition-picker-btn"
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+            >
+              <md-icon slot="icon">calendar_month</md-icon>
+              <span id="editionPickerLabel">読み込み中...</span>
+            </md-outlined-button>
+
+            <div
+              id="calendarPopover"
+              class="calendar-popover hidden"
+              role="dialog"
+              aria-label="エディションカレンダー"
+            >
+              <md-elevation></md-elevation>
+              <div class="cal-header">
+                <md-icon-button id="calPrevBtn" type="button" aria-label="前の月">
+                  <md-icon>chevron_left</md-icon>
+                </md-icon-button>
+                <span id="calMonthLabel" class="cal-month-label"></span>
+                <md-icon-button id="calNextBtn" type="button" aria-label="次の月">
+                  <md-icon>chevron_right</md-icon>
+                </md-icon-button>
+              </div>
+
+              <div class="cal-weekdays" aria-hidden="true">
+                <span>日</span>
+                <span>月</span>
+                <span>火</span>
+                <span>水</span>
+                <span>木</span>
+                <span>金</span>
+                <span>土</span>
+              </div>
+
+              <div id="calDays" class="cal-days"></div>
+
+              <div id="calSlots" class="cal-slots hidden"></div>
+
+              <div class="cal-footer">
+                <md-text-button id="calAllBtn" type="button">すべて表示</md-text-button>
+                <md-text-button id="calCloseBtn" type="button">閉じる</md-text-button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
+      <md-linear-progress id="loadingBar" indeterminate class="loading-bar hidden"></md-linear-progress>
     </header>
 
     <main class="container main-content">
-      <section class="controls-card" aria-label="エディション選択">
-        <div class="control-group">
-          <label for="editionSelect" class="control-label">エディション</label>
-          <select id="editionSelect" class="edition-select" aria-label="エディション選択"></select>
-        </div>
-      </section>
-
       <section id="editionSummary" class="edition-summary hidden" aria-live="polite"></section>
 
       <section id="statusBanner" class="status-banner hidden" role="status"></section>

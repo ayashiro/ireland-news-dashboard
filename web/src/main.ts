@@ -1,3 +1,23 @@
+import "@material/web/button/outlined-button.js";
+import "@material/web/button/text-button.js";
+import "@material/web/elevation/elevation.js";
+import "@material/web/icon/icon.js";
+import "@material/web/iconbutton/icon-button.js";
+import "@material/web/progress/linear-progress.js";
+
+import { MdOutlinedButton } from "@material/web/button/outlined-button.js";
+import { MdTextButton } from "@material/web/button/text-button.js";
+import { MdIconButton } from "@material/web/iconbutton/icon-button.js";
+import { MdLinearProgress } from "@material/web/progress/linear-progress.js";
+
+import {
+  extractEditionDate,
+  extractEditionSlotLabel,
+  getMonthCalendarCells,
+  getTodayDateKey,
+  groupEditionsByDate,
+  parseDateKey,
+} from "./calendar";
 import "./styles.css";
 import type {
   DisplayNewsItem,
@@ -29,11 +49,24 @@ interface AppState {
   editions: Edition[];
   selectedEditionId: string | null;
   loading: boolean;
+  calendarOpen: boolean;
+  viewYear: number;
+  viewMonth: number;
 }
 
 interface DomElements {
-  refreshBtn: HTMLButtonElement;
-  editionSelect: HTMLSelectElement;
+  loadingBar: MdLinearProgress;
+  editionPicker: HTMLElement;
+  editionPickerBtn: MdOutlinedButton;
+  editionPickerLabel: HTMLElement;
+  calendarPopover: HTMLElement;
+  calPrevBtn: MdIconButton;
+  calNextBtn: MdIconButton;
+  calMonthLabel: HTMLElement;
+  calDays: HTMLElement;
+  calSlots: HTMLElement;
+  calAllBtn: MdTextButton;
+  calCloseBtn: MdTextButton;
   editionSummary: HTMLElement;
   statusBanner: HTMLElement;
   newsGrid: HTMLElement;
@@ -94,15 +127,38 @@ function formatDateTime(iso: string, timeZone: string): string {
   }).format(date);
 }
 
+function createTextSpan(text: string, className?: string): HTMLSpanElement {
+  const span = document.createElement("span");
+  if (className) {
+    span.className = className;
+  }
+  span.textContent = text;
+  return span;
+}
+
+const now = new Date();
 const state: AppState = {
   editions: [],
   selectedEditionId: null,
   loading: false,
+  calendarOpen: false,
+  viewYear: now.getFullYear(),
+  viewMonth: now.getMonth(),
 };
 
 const el: DomElements = {
-  refreshBtn: getRequiredElement("refreshBtn", HTMLButtonElement),
-  editionSelect: getRequiredElement("editionSelect", HTMLSelectElement),
+  loadingBar: getRequiredElement("loadingBar", MdLinearProgress),
+  editionPicker: getRequiredElement("editionPicker", HTMLElement),
+  editionPickerBtn: getRequiredElement("editionPickerBtn", MdOutlinedButton),
+  editionPickerLabel: getRequiredElement("editionPickerLabel", HTMLElement),
+  calendarPopover: getRequiredElement("calendarPopover", HTMLElement),
+  calPrevBtn: getRequiredElement("calPrevBtn", MdIconButton),
+  calNextBtn: getRequiredElement("calNextBtn", MdIconButton),
+  calMonthLabel: getRequiredElement("calMonthLabel", HTMLElement),
+  calDays: getRequiredElement("calDays", HTMLElement),
+  calSlots: getRequiredElement("calSlots", HTMLElement),
+  calAllBtn: getRequiredElement("calAllBtn", MdTextButton),
+  calCloseBtn: getRequiredElement("calCloseBtn", MdTextButton),
   editionSummary: getRequiredElement("editionSummary", HTMLElement),
   statusBanner: getRequiredElement("statusBanner", HTMLElement),
   newsGrid: getRequiredElement("newsGrid", HTMLElement),
@@ -141,48 +197,142 @@ function getActiveItems(): DisplayNewsItem[] {
   return (ed.items ?? []).map((item) => ({ ...item, editionId: ed.editionId }));
 }
 
-function renderEditionSelect(): void {
-  el.editionSelect.replaceChildren();
-  const firstEdition = state.editions[0];
-  if (!firstEdition) {
-    const emptyOption = document.createElement("option");
-    emptyOption.value = "";
-    emptyOption.textContent = "エディションなし";
-    el.editionSelect.appendChild(emptyOption);
-    el.editionSelect.disabled = true;
+function setCalendarOpen(open: boolean): void {
+  state.calendarOpen = open;
+  el.calendarPopover.classList.toggle("hidden", !open);
+  el.editionPickerBtn.setAttribute("aria-expanded", String(open));
+  if (open) {
+    renderCalendar();
+  }
+}
+
+function renderPickerTrigger(): void {
+  if (state.editions.length === 0) {
+    el.editionPickerLabel.textContent = "エディションなし";
+    el.editionPickerBtn.disabled = true;
     return;
   }
 
-  el.editionSelect.disabled = false;
-  const currentId = state.selectedEditionId ?? firstEdition.editionId;
-  const totalItems = state.editions.reduce(
-    (sum, ed) => sum + (ed.items ? ed.items.length : 0),
-    0
-  );
-
-  const allOption = document.createElement("option");
-  allOption.value = ALL_EDITIONS_ID;
-  allOption.textContent = `すべて (${totalItems})`;
-  el.editionSelect.appendChild(allOption);
-
-  for (const ed of state.editions) {
-    const count = ed.items ? ed.items.length : 0;
-    const option = document.createElement("option");
-    option.value = ed.editionId;
-    option.textContent = `${formatEditionLabel(ed.editionId)} (${count})`;
-    el.editionSelect.appendChild(option);
+  el.editionPickerBtn.disabled = false;
+  if (state.selectedEditionId === ALL_EDITIONS_ID) {
+    const total = state.editions.reduce(
+      (sum, ed) => sum + (ed.items ? ed.items.length : 0),
+      0
+    );
+    el.editionPickerLabel.textContent = `すべて (${total})`;
+    return;
   }
 
-  el.editionSelect.value = currentId;
+  const ed = getSelectedEdition();
+  if (!ed) return;
+  const count = ed.items ? ed.items.length : 0;
+  el.editionPickerLabel.textContent = `${formatEditionLabel(ed.editionId)} (${count})`;
 }
 
-function createTextSpan(text: string, className?: string): HTMLSpanElement {
-  const span = document.createElement("span");
-  if (className) {
-    span.className = className;
+function renderCalendar(): void {
+  const byDate = groupEditionsByDate(state.editions);
+  const selectedEd =
+    state.selectedEditionId === ALL_EDITIONS_ID
+      ? undefined
+      : getSelectedEdition();
+  const selectedDateKey = selectedEd ? extractEditionDate(selectedEd) : null;
+  const todayKey = getTodayDateKey();
+
+  el.calMonthLabel.textContent = `${state.viewYear}年 ${state.viewMonth + 1}月`;
+  el.calDays.replaceChildren();
+
+  const cells = getMonthCalendarCells(state.viewYear, state.viewMonth);
+  const fragment = document.createDocumentFragment();
+
+  for (const cell of cells) {
+    if (!cell.inCurrentMonth) {
+      const spacer = document.createElement("span");
+      spacer.className = "cal-day-spacer";
+      fragment.appendChild(spacer);
+      continue;
+    }
+
+    const editionsForDay = byDate.get(cell.dateKey);
+    const hasEditions = Boolean(editionsForDay && editionsForDay.length > 0);
+    const isSelected = cell.dateKey === selectedDateKey;
+    const isToday = cell.dateKey === todayKey;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cal-day";
+    if (hasEditions) btn.classList.add("has-edition");
+    if (isSelected) btn.classList.add("selected");
+    if (isToday) btn.classList.add("today");
+    btn.disabled = !hasEditions;
+    btn.setAttribute("aria-label", `${cell.dateKey}`);
+
+    const num = createTextSpan(String(cell.day), "cal-day-num");
+    btn.appendChild(num);
+
+    if (hasEditions) {
+      const dot = document.createElement("span");
+      dot.className = "cal-day-dot";
+      dot.setAttribute("aria-hidden", "true");
+      btn.appendChild(dot);
+
+      btn.addEventListener("click", () => {
+        const latestForDay = editionsForDay?.[editionsForDay.length - 1];
+        if (!latestForDay) return;
+        state.selectedEditionId = latestForDay.editionId;
+        render();
+        if (editionsForDay.length === 1) {
+          setCalendarOpen(false);
+        }
+      });
+    }
+
+    fragment.appendChild(btn);
   }
-  span.textContent = text;
-  return span;
+
+  el.calDays.appendChild(fragment);
+  renderCalendarSlots(byDate, selectedDateKey, selectedEd?.editionId ?? null);
+}
+
+function renderCalendarSlots(
+  byDate: Map<string, Edition[]>,
+  selectedDateKey: string | null,
+  selectedEditionId: string | null
+): void {
+  el.calSlots.replaceChildren();
+  if (!selectedDateKey) {
+    el.calSlots.classList.add("hidden");
+    return;
+  }
+  const dayEditions = byDate.get(selectedDateKey);
+  if (!dayEditions || dayEditions.length === 0) {
+    el.calSlots.classList.add("hidden");
+    return;
+  }
+
+  el.calSlots.classList.remove("hidden");
+  el.calSlots.appendChild(
+    createTextSpan(`${selectedDateKey} のエディション`, "cal-slots-title")
+  );
+
+  const row = document.createElement("div");
+  row.className = "cal-slots-row";
+
+  for (const ed of dayEditions) {
+    const slotBtn = document.createElement("button");
+    slotBtn.type = "button";
+    const isActive = ed.editionId === selectedEditionId;
+    slotBtn.className = `cal-slot-btn${isActive ? " active" : ""}`;
+    const count = ed.items ? ed.items.length : 0;
+    slotBtn.textContent = `${extractEditionSlotLabel(ed.editionId)} (${count})`;
+    slotBtn.addEventListener("click", () => {
+      state.selectedEditionId = ed.editionId;
+      render();
+      setCalendarOpen(false);
+    });
+    row.appendChild(slotBtn);
+  }
+
+  el.calSlots.appendChild(row);
 }
 
 function renderSummary(): void {
@@ -263,6 +413,9 @@ function renderNews(items: readonly DisplayNewsItem[]): void {
     const isWarn = catKey === "weather_warning";
     card.className = `news-card${isWarn ? " weather-warning" : ""}`;
 
+    const elevation = document.createElement("md-elevation");
+    card.appendChild(elevation);
+
     const prio = normalizePriority(item.priority);
 
     const meta = document.createElement("div");
@@ -301,13 +454,19 @@ function renderNews(items: readonly DisplayNewsItem[]): void {
     );
 
     if (item.url && item.urlVerified) {
-      const link = document.createElement("a");
-      link.className = "article-link";
-      link.href = item.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = "記事を読む ↗";
-      footer.appendChild(link);
+      const linkBtn = document.createElement("md-text-button");
+      linkBtn.className = "article-link-btn";
+      linkBtn.href = item.url;
+      linkBtn.target = "_blank";
+      linkBtn.trailingIcon = true;
+      linkBtn.append(document.createTextNode("記事を読む"));
+
+      const icon = document.createElement("md-icon");
+      icon.slot = "icon";
+      icon.textContent = "open_in_new";
+      linkBtn.appendChild(icon);
+
+      footer.appendChild(linkBtn);
     } else {
       footer.appendChild(createTextSpan("リンクなし", "no-link"));
     }
@@ -321,21 +480,34 @@ function renderNews(items: readonly DisplayNewsItem[]): void {
 
 function render(): void {
   const items = getActiveItems();
-  renderEditionSelect();
+  renderPickerTrigger();
+  if (state.calendarOpen) {
+    renderCalendar();
+  }
   renderSummary();
   renderNews(items);
 }
 
-async function fetchEditions(forceRefresh = false): Promise<void> {
+function syncCalendarMonthToSelected(): void {
+  const ed = getSelectedEdition();
+  if (!ed) return;
+  const dateKey = extractEditionDate(ed);
+  if (!dateKey) return;
+  const parsed = parseDateKey(dateKey);
+  if (!parsed) return;
+  state.viewYear = parsed.year;
+  state.viewMonth = parsed.month;
+}
+
+async function fetchEditions(): Promise<void> {
   state.loading = true;
-  el.refreshBtn.disabled = true;
+  el.loadingBar.classList.remove("hidden");
   if (state.editions.length === 0) {
     setBanner("ニュースを読み込み中...");
   }
 
   try {
-    const query = forceRefresh ? "?refresh=1" : "";
-    const res = await fetch(`/api/editions${query}`, { cache: "no-store" });
+    const res = await fetch("/api/editions", { cache: "no-store" });
     // Backend /api/editions returns JSON conforming to EditionsResponse.
     const data = (await res.json()) as EditionsResponse;
     if (!res.ok) {
@@ -351,6 +523,7 @@ async function fetchEditions(forceRefresh = false): Promise<void> {
       state.selectedEditionId = state.editions[0]?.editionId ?? null;
     }
 
+    syncCalendarMonthToSelected();
     el.fetchedAtLabel.textContent = `最終取得: ${formatDateTime(data.fetchedAt, "Asia/Tokyo")} (JST)`;
     render();
   } catch (err: unknown) {
@@ -358,17 +531,61 @@ async function fetchEditions(forceRefresh = false): Promise<void> {
     setBanner(`読み込みエラー: ${message}`, true);
   } finally {
     state.loading = false;
-    el.refreshBtn.disabled = false;
+    el.loadingBar.classList.add("hidden");
   }
 }
 
-el.refreshBtn.addEventListener("click", () => {
-  void fetchEditions(true);
+el.editionPickerBtn.addEventListener("click", () => {
+  if (!state.calendarOpen) {
+    syncCalendarMonthToSelected();
+  }
+  setCalendarOpen(!state.calendarOpen);
 });
 
-el.editionSelect.addEventListener("change", () => {
-  state.selectedEditionId = el.editionSelect.value || null;
+el.calPrevBtn.addEventListener("click", () => {
+  if (state.viewMonth === 0) {
+    state.viewYear -= 1;
+    state.viewMonth = 11;
+  } else {
+    state.viewMonth -= 1;
+  }
+  renderCalendar();
+});
+
+el.calNextBtn.addEventListener("click", () => {
+  if (state.viewMonth === 11) {
+    state.viewYear += 1;
+    state.viewMonth = 0;
+  } else {
+    state.viewMonth += 1;
+  }
+  renderCalendar();
+});
+
+el.calAllBtn.addEventListener("click", () => {
+  state.selectedEditionId = ALL_EDITIONS_ID;
   render();
+  setCalendarOpen(false);
 });
 
-void fetchEditions(false);
+el.calCloseBtn.addEventListener("click", () => {
+  setCalendarOpen(false);
+});
+
+document.addEventListener("click", (event: MouseEvent) => {
+  if (!state.calendarOpen) return;
+  if (
+    event.target instanceof Node &&
+    !el.editionPicker.contains(event.target)
+  ) {
+    setCalendarOpen(false);
+  }
+});
+
+document.addEventListener("keydown", (event: KeyboardEvent) => {
+  if (event.key === "Escape" && state.calendarOpen) {
+    setCalendarOpen(false);
+  }
+});
+
+void fetchEditions();
