@@ -258,3 +258,62 @@ func TestListMonthDecemberUpperBound(t *testing.T) {
 		t.Fatalf("unexpected bounds: [%v, %v)", lower, upper)
 	}
 }
+
+func TestClientListActiveAndValidityDecoding(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	var gotQuery map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotQuery = body["structuredQuery"].(map[string]any)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+			{"document":{"name":"projects/p/databases/d/documents/editions/2026-12-22-am","fields":{
+				"editionId":{"stringValue":"2026-12-22-am"},
+				"status":{"stringValue":"ready"},
+				"createdAt":{"timestampValue":"2026-12-22T07:00:00Z"},
+				"maxValidUntil":{"timestampValue":"2026-12-29T00:00:00Z"},
+				"items":{"arrayValue":{"values":[
+					{"mapValue":{"fields":{
+						"id":{"stringValue":"item-1"},
+						"priority":{"integerValue":"1"},
+						"headline":{"stringValue":"有効な記事"},
+						"validUntil":{"timestampValue":"2026-12-29T00:00:00Z"},
+						"validityBasis":{"stringValue":"stated"}
+					}}},
+					{"mapValue":{"fields":{
+						"id":{"stringValue":"legacy-item"},
+						"priority":{"integerValue":"2"},
+						"headline":{"stringValue":"旧形式の記事"}
+					}}}
+				]}}
+			}}}
+		]`))
+	}))
+	defer srv.Close()
+
+	c := NewClient("p", "d", WithEndpoint(srv.URL), WithStaticToken("tok"))
+	eds, err := c.ListActive(context.Background(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(eds) != 1 {
+		t.Fatalf("want 1 edition, got %d", len(eds))
+	}
+	if eds[0].MaxValidUntil == nil || !eds[0].MaxValidUntil.Equal(time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("unexpected MaxValidUntil: %v", eds[0].MaxValidUntil)
+	}
+	if eds[0].Items[0].ValidUntil == nil || eds[0].Items[0].ValidityBasis != "stated" {
+		t.Errorf("unexpected item 0 validity: %+v", eds[0].Items[0])
+	}
+	if eds[0].Items[1].ValidUntil != nil || eds[0].Items[1].ValidityBasis != "" {
+		t.Errorf("legacy item must have nil ValidUntil and empty ValidityBasis: %+v", eds[0].Items[1])
+	}
+	if limit, _ := gotQuery["limit"].(float64); int(limit) != maxActiveEditions {
+		t.Errorf("limit = %v, want %d", gotQuery["limit"], maxActiveEditions)
+	}
+	ff := gotQuery["where"].(map[string]any)["fieldFilter"].(map[string]any)
+	if ff["op"] != "GREATER_THAN" || ff["field"].(map[string]any)["fieldPath"] != "maxValidUntil" {
+		t.Errorf("unexpected filter: %+v", ff)
+	}
+}

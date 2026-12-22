@@ -10,13 +10,28 @@ export class EditionSummary extends LitElement {
   @property({ attribute: false })
   edition?: Edition;
 
-  /** Loaded editions in "show all" view, or null in single-edition view. */
+  /** Loaded editions in "show all" view, or null outside that view. */
   @property({ attribute: false })
   feed: readonly Edition[] | null = null;
+
+  /** Number of currently valid items in the default view, or null outside that view. */
+  @property({ attribute: false })
+  activeCount: number | null = null;
 
   static override styles = unsafeCSS(styles);
 
   override render() {
+    if (this.activeCount !== null) {
+      return html`
+        <section class="summary" aria-live="polite">
+          <div class="summary-main">
+            <span class="summary-title">現在有効なニュース</span>
+            <span>${this.activeCount} 件の有効な記事</span>
+          </div>
+        </section>
+      `;
+    }
+
     if (this.feed) {
       if (this.feed.length === 0) return nothing;
       const total = this.feed.reduce(

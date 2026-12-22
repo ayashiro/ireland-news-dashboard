@@ -26,15 +26,19 @@ type Config struct {
 	DatabaseID      string
 	DefaultPageSize int
 	CacheTTL        time.Duration
+	ActiveCacheTTL  time.Duration
+	Now             func() time.Time
 	Logger          *slog.Logger
 }
 
 // Handler serves the dashboard static assets and API endpoints.
 type Handler struct {
-	reader firestore.Reader
-	cfg    Config
-	mux    *http.ServeMux
-	cache  *ttlCache
+	reader      firestore.Reader
+	cfg         Config
+	mux         *http.ServeMux
+	cache       *ttlCache
+	activeCache *ttlCache
+	now         func() time.Time
 }
 
 // NewHandler creates a Handler backed by reader.
@@ -46,15 +50,23 @@ func NewHandler(reader firestore.Reader, cfg Config) *Handler {
 	if cfg.CacheTTL <= 0 {
 		cfg.CacheTTL = 60 * time.Second
 	}
+	if cfg.ActiveCacheTTL <= 0 {
+		cfg.ActiveCacheTTL = defaultActiveCacheTTL
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
 
 	h := &Handler{
-		reader: reader,
-		cfg:    cfg,
-		mux:    http.NewServeMux(),
-		cache:  newTTLCache(cfg.CacheTTL),
+		reader:      reader,
+		cfg:         cfg,
+		mux:         http.NewServeMux(),
+		cache:       newTTLCacheWithClock(cfg.CacheTTL, cfg.Now),
+		activeCache: newTTLCacheWithClock(cfg.ActiveCacheTTL, cfg.Now),
+		now:         cfg.Now,
 	}
 
 	sub, err := fs.Sub(staticFiles, "static")
@@ -67,6 +79,7 @@ func NewHandler(reader firestore.Reader, cfg Config) *Handler {
 	h.mux.HandleFunc("GET /api/editions", h.handleListEditions)
 	h.mux.HandleFunc("GET /api/editions/{editionId}", h.handleGetEdition)
 	h.mux.HandleFunc("GET /api/calendar", h.handleCalendar)
+	h.mux.HandleFunc("GET /api/news/active", h.handleActiveNews)
 	h.mux.Handle("GET /", fileServer)
 
 	return h
@@ -179,12 +192,34 @@ func (h *Handler) handleCalendar(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *Handler) handleActiveNews(w http.ResponseWriter, r *http.Request) {
+	now := h.now().UTC()
+	entry, cached, err := h.loadFrom(h.activeCache, r, "active", func() (any, error) {
+		return h.reader.ListActive(r.Context(), now)
+	})
+	if err != nil {
+		h.writeReadError(w, "list active news", err)
+		return
+	}
+	// Always filter at request time so cached editions never return expired items.
+	items := filterActiveItems(entry.value.([]firestore.Edition), now)
+	writeJSON(w, http.StatusOK, activeNewsResponse{
+		FetchedAt: entry.fetchedAt,
+		Cached:    cached,
+		Items:     items,
+	})
+}
+
 // load returns the cached value for key, or calls fetch and caches its result.
 // Errors are never cached. refresh=1 or refresh=true skips the cached value.
 func (h *Handler) load(r *http.Request, key string, fetch func() (any, error)) (cacheEntry, bool, error) {
+	return h.loadFrom(h.cache, r, key, fetch)
+}
+
+func (h *Handler) loadFrom(c *ttlCache, r *http.Request, key string, fetch func() (any, error)) (cacheEntry, bool, error) {
 	refresh := r.URL.Query().Get("refresh")
 	if refresh != "1" && refresh != "true" {
-		if e, ok := h.cache.get(key); ok {
+		if e, ok := c.get(key); ok {
 			return e, true, nil
 		}
 	}
@@ -192,7 +227,7 @@ func (h *Handler) load(r *http.Request, key string, fetch func() (any, error)) (
 	if err != nil {
 		return cacheEntry{}, false, err
 	}
-	return h.cache.put(key, v), false, nil
+	return c.put(key, v), false, nil
 }
 
 func (h *Handler) writeReadError(w http.ResponseWriter, op string, err error) {

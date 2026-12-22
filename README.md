@@ -5,16 +5,17 @@ A lightweight Go + TypeScript (Lit + Material Web) web application that reads co
 ## Architecture
 
 - **Backend (`cmd/dashboard`, `internal/`)**: Go HTTP server that reads `editions` directly from Cloud Firestore via the REST API (zero external Go dependencies) and serves the API endpoints plus the compiled frontend assets embedded via `embed.FS`.
-- **Frontend (`web/`)**: TypeScript + Lit + Vite application using Material Web (M3). On initial load it fetches only the latest edition (`pageSize=1`), loads calendar months on demand, fetches individual editions as selected, and paginates the "Show all" feed with a "Load more" button. In development, Vite runs with HMR and proxies `/api` and `/healthz` to the Go backend; for production, `npm run build` outputs static assets to `internal/web/static/`.
+- **Frontend (`web/`)**: TypeScript + Lit + Vite application using Material Web (M3). On initial load it opens the "Currently valid" view (`GET /api/news/active`), loads calendar months and individual editions on demand, and paginates the "Show all" feed with a "Load more" button. Each card shows its validity end date in Dublin time (with a `（目安）` label for estimated/default dates, omitted for older items without `validUntil`). In development, Vite runs with HMR and proxies `/api` and `/healthz` to the Go backend; for production, `npm run build` outputs static assets to `internal/web/static/`.
 
 ## API Endpoints
 
+- `GET /api/news/active` — Returns currently valid news items (`validUntil > now`) across active editions (`maxValidUntil > now`, up to 300 editions), deduplicated by URL (or item `id` when URL is empty, keeping the newest edition) and sorted by `priority` then earliest `validUntil`. Uses a separate 5-minute in-memory cache and re-filters expired items on every request.
 - `GET /api/editions?pageSize=N&pageToken=...` — Returns editions newest first using a Firestore cursor (`pageSize` defaults to `DEFAULT_PAGE_SIZE`, max `20`).
 - `GET /api/editions/{editionId}` — Returns a single edition (`404` if not found or expired by TTL).
 - `GET /api/calendar?month=YYYY-MM` — Returns lightweight index entries (`editionId`, `status`, `createdAt`) for the given month (Dublin date).
 - `GET /healthz` — Health check endpoint.
 
-All `/api/*` endpoints share a per-key in-memory TTL cache (`CACHE_TTL`, max `128` entries) and accept `?refresh=1` or `?refresh=true` to bypass the cache. Errors and `404` responses are not cached.
+`/api/editions*` and `/api/calendar` share a per-key in-memory TTL cache (`CACHE_TTL`, default `60s`, max `128` entries), while `/api/news/active` uses its own 5-minute TTL cache. All `/api/*` endpoints accept `?refresh=1` or `?refresh=true` to bypass the cache. Errors and `404` responses are not cached.
 
 ## Prerequisites
 

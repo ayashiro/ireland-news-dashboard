@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, getCalendar, getEdition, listEditions } from "./api";
+import { ApiError, getActiveNews, getCalendar, getEdition, listEditions } from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -71,5 +71,27 @@ describe("ApiError handling", () => {
       expect(apiErr.status).toBe(400);
       expect(apiErr.message).toBe("月が不正です");
     }
+  });
+});
+
+describe("getActiveNews", () => {
+  it("requests /api/news/active with no-store cache", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          fetchedAt: "2026-12-22T09:00:00Z",
+          cached: false,
+          items: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await getActiveNews();
+    expect(res.items).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledWith("/api/news/active", {
+      cache: "no-store",
+    });
   });
 });
