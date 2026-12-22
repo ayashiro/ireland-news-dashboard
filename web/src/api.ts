@@ -1,4 +1,5 @@
 import type {
+  ActiveNewsResponse,
   ApiErrorBody,
   CalendarResponse,
   EditionResponse,
@@ -44,4 +45,8 @@ export function getCalendar(month: string): Promise<CalendarResponse> {
   return getJson<CalendarResponse>(
     `/api/calendar?${new URLSearchParams({ month })}`
   );
+}
+
+export function getActiveNews(): Promise<ActiveNewsResponse> {
+  return getJson<ActiveNewsResponse>("/api/news/active");
 }

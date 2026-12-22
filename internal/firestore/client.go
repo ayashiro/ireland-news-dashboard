@@ -40,8 +40,9 @@ type Edition struct {
 	ThinkingTokens int64     `json:"thinkingTokens"`
 	SearchQueries  []string  `json:"searchQueries"`
 	Attempts       int64     `json:"attempts"`
-	Items          []Item    `json:"items"`
-	ExpireAt       time.Time `json:"expireAt"`
+	Items          []Item     `json:"items"`
+	MaxValidUntil  *time.Time `json:"maxValidUntil,omitempty"`
+	ExpireAt       time.Time  `json:"expireAt"`
 }
 
 // Item represents a single news entry inside an edition.
@@ -52,9 +53,11 @@ type Item struct {
 	Source      string `json:"source"`
 	URL         string `json:"url"`
 	URLVerified bool   `json:"urlVerified"`
-	Headline    string `json:"headline"`
-	Lead        string `json:"lead"`
-	Detail      string `json:"detail"`
+	Headline      string     `json:"headline"`
+	Lead          string     `json:"lead"`
+	Detail        string     `json:"detail"`
+	ValidUntil    *time.Time `json:"validUntil,omitempty"`
+	ValidityBasis string     `json:"validityBasis,omitempty"`
 }
 
 // EditionIndexEntry is the lightweight form of an edition used by the calendar.
@@ -87,6 +90,8 @@ type Reader interface {
 	GetEdition(ctx context.Context, id string) (Edition, error)
 	// ListMonth returns index entries whose Dublin date is in the given month.
 	ListMonth(ctx context.Context, year int, month time.Month) ([]EditionIndexEntry, error)
+	// ListActive returns editions whose maxValidUntil is later than now.
+	ListActive(ctx context.Context, now time.Time) ([]Edition, error)
 }
 
 // Option configures a Client.
@@ -263,6 +268,37 @@ func (c *Client) ListMonth(ctx context.Context, year int, month time.Month) ([]E
 	return entries, nil
 }
 
+// maxActiveEditions bounds how many active editions ListActive reads (up to ~90 days x 3/day).
+const maxActiveEditions = 300
+
+// ListActive implements Reader. It queries editions whose maxValidUntil is
+// strictly after now, capped at maxActiveEditions.
+func (c *Client) ListActive(ctx context.Context, now time.Time) ([]Edition, error) {
+	maxValidField := map[string]any{"fieldPath": "maxValidUntil"}
+	docs, err := c.runQuery(ctx, map[string]any{
+		"from": []any{map[string]any{"collectionId": editionsCollection}},
+		"where": map[string]any{"fieldFilter": map[string]any{
+			"field": maxValidField,
+			"op":    "GREATER_THAN",
+			"value": map[string]any{"timestampValue": now.UTC().Format(time.RFC3339Nano)},
+		}},
+		"orderBy": []any{map[string]any{"field": maxValidField, "direction": "ASCENDING"}},
+		"limit":   maxActiveEditions,
+	})
+	if err != nil {
+		return nil, err
+	}
+	editions := make([]Edition, 0, len(docs))
+	for _, doc := range docs {
+		ed, err := decodeEdition(doc.Fields)
+		if err != nil {
+			return nil, fmt.Errorf("firestore: decode %s: %w", doc.Name, err)
+		}
+		editions = append(editions, ed)
+	}
+	return editions, nil
+}
+
 type document struct {
 	Name   string           `json:"name"`
 	Fields map[string]value `json:"fields"`
@@ -369,6 +405,9 @@ func decodeEdition(fields map[string]value) (Edition, error) {
 	e.ThinkingTokens = d.int("thinkingTokens")
 	e.Attempts = d.int("attempts")
 	e.ExpireAt = d.time("expireAt")
+	if t := d.time("maxValidUntil"); !t.IsZero() {
+		e.MaxValidUntil = &t
+	}
 	e.SearchQueries = []string{}
 	for _, v := range d.arr("searchQueries") {
 		if v.StringValue != nil {
@@ -381,16 +420,22 @@ func decodeEdition(fields map[string]value) (Edition, error) {
 			return e, fmt.Errorf("items[%d] is not a map", i)
 		}
 		id := decoder{f: v.MapValue.Fields, err: &err}
+		var validUntil *time.Time
+		if t := id.time("validUntil"); !t.IsZero() {
+			validUntil = &t
+		}
 		e.Items = append(e.Items, Item{
-			ID:          id.str("id"),
-			Priority:    id.int("priority"),
-			Category:    id.str("category"),
-			Source:      id.str("source"),
-			URL:         id.str("url"),
-			URLVerified: id.bool("urlVerified"),
-			Headline:    id.str("headline"),
-			Lead:        id.str("lead"),
-			Detail:      id.str("detail"),
+			ID:            id.str("id"),
+			Priority:      id.int("priority"),
+			Category:      id.str("category"),
+			Source:        id.str("source"),
+			URL:           id.str("url"),
+			URLVerified:   id.bool("urlVerified"),
+			Headline:      id.str("headline"),
+			Lead:          id.str("lead"),
+			Detail:        id.str("detail"),
+			ValidUntil:    validUntil,
+			ValidityBasis: id.str("validityBasis"),
 		})
 	}
 	return e, err

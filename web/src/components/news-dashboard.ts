@@ -7,14 +7,24 @@ import "./news-card";
 import { LitElement, html, nothing, unsafeCSS } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import { ApiError, getCalendar, getEdition, listEditions } from "../api";
+import {
+  ApiError,
+  getActiveNews,
+  getCalendar,
+  getEdition,
+  listEditions,
+} from "../api";
 import { isRecentMonth } from "../calendar";
-import { ALL_EDITIONS_ID, formatDateTime } from "../format";
-import type { DisplayNewsItem, Edition, EditionIndexEntry } from "../types";
+import { ACTIVE_NEWS_ID, ALL_EDITIONS_ID, formatDateTime } from "../format";
+import type {
+  ActiveNewsItem,
+  DisplayNewsItem,
+  Edition,
+  EditionIndexEntry,
+} from "../types";
 import type { EditionSelectDetail, MonthRequestDetail } from "./edition-calendar";
 import styles from "./news-dashboard.css?inline";
 
-const INITIAL_PAGE_SIZE = 1;
 const FEED_PAGE_SIZE = 5;
 
 function toMessage(err: unknown): string {
@@ -23,11 +33,21 @@ function toMessage(err: unknown): string {
 
 @customElement("news-dashboard")
 export class NewsDashboard extends LitElement {
+  /** Currently valid news items shown in the default view. */
+  @state()
+  private activeItems: readonly ActiveNewsItem[] = [];
+
+  @state()
+  private activeLoaded = false;
+
+  @state()
+  private loadingActive = false;
+
   /** Loaded editions with full bodies. Immutable after creation, so never refetched. */
   @state()
   private editionsById: ReadonlyMap<string, Edition> = new Map();
 
-  /** Contiguous edition IDs loaded from newest downward. */
+  /** Contiguous edition IDs loaded from newest downward for "show all" view. */
   @state()
   private feedIds: readonly string[] = [];
 
@@ -36,17 +56,17 @@ export class NewsDashboard extends LitElement {
   private nextPageToken = "";
 
   @state()
+  private feedLoaded = false;
+
+  @state()
   private months: ReadonlyMap<string, readonly EditionIndexEntry[]> = new Map();
 
   @state()
   private failedMonths: ReadonlySet<string> = new Set();
 
-  /** null displays the latest edition (also used before the initial load completes). */
+  /** ACTIVE_NEWS_ID (default), ALL_EDITIONS_ID, or a specific edition ID. */
   @state()
-  private selectedEditionId: string | null = null;
-
-  @state()
-  private initialLoading = false;
+  private selectedEditionId: string = ACTIVE_NEWS_ID;
 
   @state()
   private loadingEditionId: string | null = null;
@@ -69,11 +89,15 @@ export class NewsDashboard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    void this.loadLatest();
+    void this.loadActiveNews();
   }
 
   private get latestEditionId(): string | null {
     return this.feedIds[0] ?? null;
+  }
+
+  private get showActive(): boolean {
+    return this.selectedEditionId === ACTIVE_NEWS_ID;
   }
 
   private get showAll(): boolean {
@@ -84,10 +108,10 @@ export class NewsDashboard extends LitElement {
     return this.feedIds.flatMap((id) => this.editionsById.get(id) ?? []);
   }
 
-  private getActiveEditions(): Edition[] {
+  private getSelectedEditions(): Edition[] {
     if (this.showAll) return this.getFeed();
-    const id = this.selectedEditionId ?? this.latestEditionId;
-    const ed = id ? this.editionsById.get(id) : undefined;
+    if (this.showActive) return [];
+    const ed = this.editionsById.get(this.selectedEditionId);
     return ed ? [ed] : [];
   }
 
@@ -97,20 +121,44 @@ export class NewsDashboard extends LitElement {
     this.editionsById = next;
   }
 
-  /** Initial load: fetches only the latest single edition. */
-  private async loadLatest(): Promise<void> {
-    this.initialLoading = true;
+  /** Fetches currently valid items for the default view. */
+  private async loadActiveNews(): Promise<void> {
+    if (this.loadingActive) return;
+    this.loadingActive = true;
     this.errorMessage = "";
     try {
-      const data = await listEditions(INITIAL_PAGE_SIZE);
+      const data = await getActiveNews();
+      this.activeItems = data.items;
+      this.activeLoaded = true;
+      this.fetchedAt = data.fetchedAt;
+    } catch (err: unknown) {
+      if (this.showActive) {
+        this.errorMessage = toMessage(err);
+      }
+    } finally {
+      this.loadingActive = false;
+    }
+  }
+
+  /** Loads the first page of the "show all" feed on demand. */
+  private async loadInitialFeed(): Promise<void> {
+    if (this.loadingMore || this.feedLoaded) return;
+    this.loadingMore = true;
+    this.errorMessage = "";
+    this.moreErrorMessage = "";
+    try {
+      const data = await listEditions(FEED_PAGE_SIZE);
       this.storeEditions(data.editions);
       this.feedIds = data.editions.map((ed) => ed.editionId);
       this.nextPageToken = data.nextPageToken;
+      this.feedLoaded = true;
       this.fetchedAt = data.fetchedAt;
     } catch (err: unknown) {
-      this.errorMessage = toMessage(err);
+      if (this.showAll) {
+        this.errorMessage = toMessage(err);
+      }
     } finally {
-      this.initialLoading = false;
+      this.loadingMore = false;
     }
   }
 
@@ -177,9 +225,14 @@ export class NewsDashboard extends LitElement {
     const { editionId } = event.detail;
     this.selectedEditionId = editionId;
     this.errorMessage = "";
+    if (editionId === ACTIVE_NEWS_ID) {
+      void this.loadActiveNews();
+      return;
+    }
     if (editionId === ALL_EDITIONS_ID) {
-      // Only the latest edition is loaded initially, so fetch the first additional page.
-      if (this.feedIds.length <= INITIAL_PAGE_SIZE) void this.loadMore();
+      if (!this.feedLoaded) {
+        void this.loadInitialFeed();
+      }
       return;
     }
     void this.loadEdition(editionId);
@@ -191,7 +244,7 @@ export class NewsDashboard extends LitElement {
 
   private get loading(): boolean {
     return (
-      this.initialLoading || this.loadingMore || this.loadingEditionId !== null
+      this.loadingActive || this.loadingMore || this.loadingEditionId !== null
     );
   }
 
@@ -199,16 +252,29 @@ export class NewsDashboard extends LitElement {
     if (this.errorMessage) {
       return { message: `読み込みエラー: ${this.errorMessage}`, isError: true };
     }
-    const hasItems = this.getActiveEditions().some(
-      (ed) => (ed.items ?? []).length > 0
-    );
+    if (this.showActive) {
+      if (this.loadingActive && !this.activeLoaded) {
+        return { message: "ニュースを読み込み中...", isError: false };
+      }
+      if (this.activeLoaded && this.activeItems.length === 0) {
+        return {
+          message:
+            "現在有効なニュースはありません。カレンダーから過去のエディションを表示できます。",
+          isError: false,
+        };
+      }
+      return null;
+    }
+
+    const editions = this.getSelectedEditions();
+    const hasItems = editions.some((ed) => (ed.items ?? []).length > 0);
     const waiting = this.showAll
       ? this.loadingMore && !hasItems
-      : this.initialLoading || this.loadingEditionId !== null;
+      : this.loadingEditionId !== null;
     if (waiting) {
       return { message: "ニュースを読み込み中...", isError: false };
     }
-    if (this.feedIds.length === 0) {
+    if (this.showAll && this.feedLoaded && this.feedIds.length === 0) {
       return {
         message:
           "まだニュースエディションが保存されていません。収集ジョブの実行後に表示されます。",
@@ -222,7 +288,7 @@ export class NewsDashboard extends LitElement {
   }
 
   private renderFeedFooter() {
-    if (!this.showAll) return nothing;
+    if (!this.showAll || !this.feedLoaded) return nothing;
     return html`
       <div class="feed-footer">
         ${this.moreErrorMessage
@@ -244,10 +310,12 @@ export class NewsDashboard extends LitElement {
   }
 
   override render() {
-    const active = this.getActiveEditions();
-    const items: DisplayNewsItem[] = active.flatMap((ed) =>
-      (ed.items ?? []).map((item) => ({ ...item, editionId: ed.editionId }))
-    );
+    const selectedEditions = this.getSelectedEditions();
+    const items: DisplayNewsItem[] = this.showActive
+      ? [...this.activeItems]
+      : selectedEditions.flatMap((ed) =>
+          (ed.items ?? []).map((item) => ({ ...item, editionId: ed.editionId }))
+        );
     const banner = this.getBannerState();
     const itemCounts = new Map(
       [...this.editionsById].map(([id, ed]) => [id, (ed.items ?? []).length])
@@ -269,8 +337,7 @@ export class NewsDashboard extends LitElement {
               .failedMonths=${this.failedMonths}
               .itemCounts=${itemCounts}
               .latestEditionId=${this.latestEditionId}
-              .selectedEditionId=${this.selectedEditionId ??
-              this.latestEditionId}
+              .selectedEditionId=${this.selectedEditionId}
               @edition-select=${this.handleEditionSelect}
               @month-request=${this.handleMonthRequest}
             ></edition-calendar>
@@ -286,8 +353,13 @@ export class NewsDashboard extends LitElement {
 
       <main class="container main-content">
         <edition-summary
-          .edition=${this.showAll ? undefined : active[0]}
-          .feed=${this.showAll ? active : null}
+          .activeCount=${this.showActive && this.activeLoaded
+            ? this.activeItems.length
+            : null}
+          .edition=${!this.showActive && !this.showAll
+            ? selectedEditions[0]
+            : undefined}
+          .feed=${this.showAll ? selectedEditions : null}
         ></edition-summary>
 
         ${banner
@@ -308,7 +380,7 @@ export class NewsDashboard extends LitElement {
             (item) => html`
               <news-card
                 .item=${item}
-                ?showEditionTag=${this.showAll}
+                ?showEditionTag=${this.showActive || this.showAll}
               ></news-card>
             `
           )}

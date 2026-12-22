@@ -8,6 +8,8 @@ export type NewsCategory =
 
 export type PriorityLevel = 1 | 2 | 3 | 4;
 
+export type ValidityBasis = "stated" | "estimated" | "default";
+
 export interface NewsItem {
   id: string;
   priority: number;
@@ -18,10 +20,16 @@ export interface NewsItem {
   headline: string;
   lead: string;
   detail: string;
+  validUntil?: string;
+  validityBasis?: ValidityBasis | string;
 }
 
 export interface DisplayNewsItem extends NewsItem {
   editionId: string;
+}
+
+export interface ActiveNewsItem extends DisplayNewsItem {
+  createdAt: string;
 }
 
 export interface Edition {
@@ -38,6 +46,7 @@ export interface Edition {
   searchQueries: string[];
   attempts: number;
   items: NewsItem[];
+  maxValidUntil?: string;
   expireAt: string;
 }
 
@@ -69,6 +78,12 @@ export interface CalendarResponse {
   cached: boolean;
   month: string;
   editions: EditionIndexEntry[];
+}
+
+export interface ActiveNewsResponse {
+  fetchedAt: string;
+  cached: boolean;
+  items: ActiveNewsItem[];
 }
 
 export interface ApiErrorBody {

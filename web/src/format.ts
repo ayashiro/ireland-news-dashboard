@@ -1,5 +1,6 @@
 import type { NewsCategory, PriorityLevel } from "./types";
 
+export const ACTIVE_NEWS_ID = "__active__";
 export const ALL_EDITIONS_ID = "__all__";
 
 export const CATEGORY_LABELS: Record<NewsCategory, string> = {
@@ -59,4 +60,67 @@ export function formatDateTime(iso: string, timeZone: string): string {
     minute: "2-digit",
     hour12: false,
   }).format(date);
+}
+
+const DUBLIN_TZ = "Europe/Dublin";
+
+const dublinPartsFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: DUBLIN_TZ,
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+function getDublinParts(date: Date): {
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+} {
+  const parts = dublinPartsFormatter.formatToParts(date);
+  const num = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return {
+    month: num("month"),
+    day: num("day"),
+    hour: num("hour"),
+    minute: num("minute"),
+    second: num("second"),
+  };
+}
+
+/**
+ * Formats an item's validUntil timestamp in Dublin time.
+ * Midnight (00:00:00) represents the start of the day after the last valid day,
+ * so the previous calendar day is shown without a time. Non-midnight timestamps
+ * include HH:MM. Returns "" when validUntil is missing or invalid.
+ */
+export function formatValidUntil(
+  validUntil?: string,
+  validityBasis?: string
+): string {
+  if (!validUntil) return "";
+  const date = new Date(validUntil);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const p = getDublinParts(date);
+  let dateLabel: string;
+  if (p.hour === 0 && p.minute === 0 && p.second === 0) {
+    // 12 hours before Dublin midnight is always noon of the previous Dublin date,
+    // even across 23-hour spring-forward or 25-hour fall-back DST days.
+    const prev = getDublinParts(new Date(date.getTime() - 12 * 60 * 60 * 1000));
+    dateLabel = `${prev.month}月${prev.day}日`;
+  } else {
+    const hh = String(p.hour).padStart(2, "0");
+    const mm = String(p.minute).padStart(2, "0");
+    dateLabel = `${p.month}月${p.day}日 ${hh}:${mm}`;
+  }
+
+  return validityBasis === "stated"
+    ? `${dateLabel}まで`
+    : `${dateLabel}ごろまで（目安）`;
 }

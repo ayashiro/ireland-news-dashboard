@@ -15,7 +15,7 @@ import {
   parseDateKey,
   toMonthKey,
 } from "../calendar";
-import { ALL_EDITIONS_ID, formatEditionLabel } from "../format";
+import { ACTIVE_NEWS_ID, ALL_EDITIONS_ID, formatEditionLabel } from "../format";
 import type { EditionIndexEntry } from "../types";
 import styles from "./edition-calendar.css?inline";
 
@@ -95,12 +95,14 @@ export class EditionCalendar extends LitElement {
   private getTriggerLabel(): string {
     const id = this.selectedEditionId;
     if (!id) return "エディションなし";
+    if (id === ACTIVE_NEWS_ID) return "現在有効";
     if (id === ALL_EDITIONS_ID) return "すべて";
     return `${formatEditionLabel(id)}${this.countSuffix(id)}`;
   }
 
   private syncMonthToSelected(): void {
     const id =
+      this.selectedEditionId === ACTIVE_NEWS_ID ||
       this.selectedEditionId === ALL_EDITIONS_ID
         ? this.latestEditionId
         : this.selectedEditionId;
@@ -168,6 +170,7 @@ export class EditionCalendar extends LitElement {
     const failed = this.failedMonths.has(monthKey);
     const byDate = groupEditionsByDate(entries ?? []);
     const selectedId =
+      this.selectedEditionId === ACTIVE_NEWS_ID ||
       this.selectedEditionId === ALL_EDITIONS_ID
         ? null
         : this.selectedEditionId;
@@ -322,6 +325,15 @@ export class EditionCalendar extends LitElement {
                 : nothing}
 
               <div class="cal-footer">
+                <md-text-button
+                  type="button"
+                  @click=${() => {
+                    this.emitSelect(ACTIVE_NEWS_ID);
+                    this.open = false;
+                  }}
+                >
+                  現在有効
+                </md-text-button>
                 <md-text-button
                   type="button"
                   @click=${() => {

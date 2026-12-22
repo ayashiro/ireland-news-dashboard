@@ -8,6 +8,7 @@ import {
   CATEGORY_LABELS,
   PRIORITY_LABELS,
   formatEditionLabel,
+  formatValidUntil,
   normalizeCategory,
   normalizePriority,
 } from "../format";
@@ -33,6 +34,7 @@ export class NewsCard extends LitElement {
     const catKey = normalizeCategory(item.category);
     const isWarn = catKey === "weather_warning";
     const prio = normalizePriority(item.priority);
+    const validLabel = formatValidUntil(item.validUntil, item.validityBasis);
 
     return html`
       <article class=${`card${isWarn ? " weather-warning" : ""}`}>
@@ -57,6 +59,10 @@ export class NewsCard extends LitElement {
         <h2 class="card-headline">${item.headline || "(無題)"}</h2>
         <p class="card-lead">${item.lead || ""}</p>
         <p class="card-detail">${item.detail || ""}</p>
+
+        ${validLabel
+          ? html`<p class="valid-until">${validLabel}</p>`
+          : nothing}
 
         <div class="card-footer">
           <span class="source-name">${item.source || "Unknown source"}</span>
