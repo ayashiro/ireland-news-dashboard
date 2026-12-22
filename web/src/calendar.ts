@@ -1,4 +1,7 @@
-import type { Edition } from "./types";
+import type { EditionIndexEntry } from "./types";
+
+/** Edition と EditionIndexEntry のどちらでも渡せる最小の形。 */
+export type DatedEdition = Pick<EditionIndexEntry, "editionId" | "createdAt">;
 
 const DATE_PREFIX_RE = /^(\d{4}-\d{2}-\d{2})(?:-|$)/;
 
@@ -14,7 +17,7 @@ export interface CalendarCell {
   inCurrentMonth: boolean;
 }
 
-export function extractEditionDate(ed: Edition): string | null {
+export function extractEditionDate(ed: DatedEdition): string | null {
   const match = DATE_PREFIX_RE.exec(ed.editionId);
   if (match?.[1]) {
     return match[1];
@@ -43,10 +46,10 @@ function getSlotRank(editionId: string): number {
   return SLOT_ORDER[suffix] ?? 99;
 }
 
-export function groupEditionsByDate(
-  editions: readonly Edition[]
-): Map<string, Edition[]> {
-  const grouped = new Map<string, Edition[]>();
+export function groupEditionsByDate<T extends DatedEdition>(
+  editions: readonly T[]
+): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
   for (const ed of editions) {
     const dateKey = extractEditionDate(ed);
     if (!dateKey) continue;
@@ -76,6 +79,25 @@ export function parseDateKey(
     return null;
   }
   return { year, month: month - 1, day };
+}
+
+/** month は Date と同じ 0 始まり。戻り値は API の month 引数の形式。 */
+export function toMonthKey(year: number, month: number): string {
+  return `${year}-${String(month + 1).padStart(2, "0")}`;
+}
+
+/** 新しいエディションが増えうる月（ダブリン時間の今月と、月境界を考えた前月）。 */
+export function isRecentMonth(monthKey: string, now = new Date()): boolean {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Dublin",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(now);
+  const year = Number(parts.find((p) => p.type === "year")?.value);
+  const month = Number(parts.find((p) => p.type === "month")?.value) - 1;
+  const prev =
+    month === 0 ? toMonthKey(year - 1, 11) : toMonthKey(year, month - 1);
+  return monthKey === toMonthKey(year, month) || monthKey === prev;
 }
 
 export function getTodayDateKey(): string {

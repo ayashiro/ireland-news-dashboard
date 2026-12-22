@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -56,9 +57,36 @@ type Item struct {
 	Detail      string `json:"detail"`
 }
 
-// Reader loads recent editions from storage.
+// EditionIndexEntry is the lightweight form of an edition used by the calendar.
+type EditionIndexEntry struct {
+	EditionID string    `json:"editionId"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Cursor is a position in the (createdAt DESC, __name__ DESC) ordering.
+type Cursor struct {
+	CreatedAt time.Time
+	DocID     string
+}
+
+// Page is one page of editions. Next is nil on the last page.
+type Page struct {
+	Editions []Edition
+	Next     *Cursor
+}
+
+// ErrNotFound is returned by GetEdition when the document does not exist.
+var ErrNotFound = errors.New("firestore: edition not found")
+
+// Reader loads editions from storage.
 type Reader interface {
-	RecentEditions(ctx context.Context, limit int) ([]Edition, error)
+	// ListEditions returns up to pageSize editions, newest first, after the cursor.
+	ListEditions(ctx context.Context, pageSize int, after *Cursor) (Page, error)
+	// GetEdition returns one edition, or ErrNotFound.
+	GetEdition(ctx context.Context, id string) (Edition, error)
+	// ListMonth returns index entries whose Dublin date is in the given month.
+	ListMonth(ctx context.Context, year int, month time.Month) ([]EditionIndexEntry, error)
 }
 
 // Option configures a Client.
@@ -81,6 +109,7 @@ func WithStaticToken(token string) Option {
 // Client reads editions from a named Firestore database using net/http.
 type Client struct {
 	baseURL    string
+	docRoot    string // "projects/{p}/databases/{d}/documents", used in referenceValue
 	httpClient *http.Client
 	tokens     tokenSource
 }
@@ -94,6 +123,7 @@ func NewClient(projectID, databaseID string, opts ...Option) *Client {
 	c := &Client{
 		baseURL: fmt.Sprintf("%s/projects/%s/databases/%s/documents",
 			defaultFirestoreHost, url.PathEscape(projectID), url.PathEscape(databaseID)),
+		docRoot:    fmt.Sprintf("projects/%s/databases/%s/documents", projectID, databaseID),
 		httpClient: &http.Client{Timeout: 20 * time.Second},
 	}
 	if tok := strings.TrimSpace(os.Getenv("FIRESTORE_ACCESS_TOKEN")); tok != "" {
@@ -116,73 +146,191 @@ func NewClient(projectID, databaseID string, opts ...Option) *Client {
 	return c
 }
 
-// RecentEditions returns up to limit editions ordered by createdAt descending.
-func (c *Client) RecentEditions(ctx context.Context, limit int) ([]Edition, error) {
-	if limit <= 0 {
-		return []Edition{}, nil
+// ListEditions implements Reader. It reads pageSize+1 documents so that it can
+// tell whether another page exists without a second query.
+func (c *Client) ListEditions(ctx context.Context, pageSize int, after *Cursor) (Page, error) {
+	if pageSize <= 0 {
+		return Page{Editions: []Edition{}}, nil
 	}
 	query := map[string]any{
-		"structuredQuery": map[string]any{
-			"from":    []any{map[string]any{"collectionId": editionsCollection}},
-			"orderBy": []any{map[string]any{"field": map[string]any{"fieldPath": "createdAt"}, "direction": "DESCENDING"}},
-			"limit":   limit,
+		"from": []any{map[string]any{"collectionId": editionsCollection}},
+		"orderBy": []any{
+			map[string]any{"field": map[string]any{"fieldPath": "createdAt"}, "direction": "DESCENDING"},
+			map[string]any{"field": map[string]any{"fieldPath": "__name__"}, "direction": "DESCENDING"},
 		},
+		"limit": pageSize + 1,
 	}
-	bodyBytes, err := json.Marshal(query)
+	if after != nil {
+		query["startAt"] = map[string]any{
+			"values": []any{
+				map[string]any{"timestampValue": after.CreatedAt.UTC().Format(time.RFC3339Nano)},
+				map[string]any{"referenceValue": c.docRoot + "/" + editionsCollection + "/" + after.DocID},
+			},
+			"before": false, // start just after this position
+		}
+	}
+	docs, err := c.runQuery(ctx, query)
 	if err != nil {
-		return nil, fmt.Errorf("firestore: marshal query: %w", err)
+		return Page{}, err
+	}
+	hasMore := len(docs) > pageSize
+	if hasMore {
+		docs = docs[:pageSize]
+	}
+	page := Page{Editions: make([]Edition, 0, len(docs))}
+	for _, doc := range docs {
+		ed, err := decodeEdition(doc.Fields)
+		if err != nil {
+			return Page{}, fmt.Errorf("firestore: decode %s: %w", doc.Name, err)
+		}
+		page.Editions = append(page.Editions, ed)
+	}
+	if hasMore {
+		last := len(docs) - 1
+		page.Next = &Cursor{CreatedAt: page.Editions[last].CreatedAt, DocID: path.Base(docs[last].Name)}
+	}
+	return page, nil
+}
+
+// GetEdition implements Reader.
+func (c *Client) GetEdition(ctx context.Context, id string) (Edition, error) {
+	status, body, err := c.do(ctx, http.MethodGet, "/"+editionsCollection+"/"+url.PathEscape(id), nil)
+	if err != nil {
+		return Edition{}, err
+	}
+	switch status {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return Edition{}, ErrNotFound
+	default:
+		return Edition{}, statusError(status, body)
+	}
+	var doc document
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return Edition{}, fmt.Errorf("firestore: decode document: %w", err)
+	}
+	ed, err := decodeEdition(doc.Fields)
+	if err != nil {
+		return Edition{}, fmt.Errorf("firestore: decode %s: %w", doc.Name, err)
+	}
+	return ed, nil
+}
+
+// maxMonthEntries is above the most a month can hold (31 days x 3 slots = 93).
+const maxMonthEntries = 100
+
+// ListMonth implements Reader. editionId starts with the Dublin date, so a string
+// range on it selects one month, already in am, noon, pm order within a day.
+func (c *Client) ListMonth(ctx context.Context, year int, month time.Month) ([]EditionIndexEntry, error) {
+	first := time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)
+	editionID := map[string]any{"fieldPath": "editionId"}
+	bound := func(op string, t time.Time) map[string]any {
+		return map[string]any{"fieldFilter": map[string]any{
+			"field": editionID, "op": op,
+			"value": map[string]any{"stringValue": t.Format("2006-01-02")},
+		}}
+	}
+	docs, err := c.runQuery(ctx, map[string]any{
+		"select": map[string]any{"fields": []any{
+			editionID,
+			map[string]any{"fieldPath": "status"},
+			map[string]any{"fieldPath": "createdAt"},
+		}},
+		"from": []any{map[string]any{"collectionId": editionsCollection}},
+		"where": map[string]any{"compositeFilter": map[string]any{
+			"op": "AND",
+			"filters": []any{
+				bound("GREATER_THAN_OR_EQUAL", first),
+				bound("LESS_THAN", first.AddDate(0, 1, 0)),
+			},
+		}},
+		"orderBy": []any{map[string]any{"field": editionID, "direction": "ASCENDING"}},
+		"limit":   maxMonthEntries,
+	})
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]EditionIndexEntry, 0, len(docs))
+	for _, doc := range docs {
+		var decErr error
+		d := decoder{f: doc.Fields, err: &decErr}
+		e := EditionIndexEntry{EditionID: d.str("editionId"), Status: d.str("status"), CreatedAt: d.time("createdAt")}
+		if decErr != nil {
+			return nil, fmt.Errorf("firestore: decode %s: %w", doc.Name, decErr)
+		}
+		entries = append(entries, e)
+	}
+	return entries, nil
+}
+
+type document struct {
+	Name   string           `json:"name"`
+	Fields map[string]value `json:"fields"`
+}
+
+func (c *Client) runQuery(ctx context.Context, structuredQuery map[string]any) ([]document, error) {
+	status, body, err := c.do(ctx, http.MethodPost, ":runQuery", map[string]any{"structuredQuery": structuredQuery})
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, statusError(status, body)
+	}
+	var rows []struct {
+		Document *document `json:"document"`
+	}
+	if err := json.Unmarshal(body, &rows); err != nil {
+		return nil, fmt.Errorf("firestore: decode query result: %w", err)
+	}
+	docs := make([]document, 0, len(rows))
+	for _, row := range rows {
+		if row.Document != nil { // a row with only readTime has no document
+			docs = append(docs, *row.Document)
+		}
+	}
+	return docs, nil
+}
+
+// do sends one authenticated request; suffix is appended to baseURL.
+func (c *Client) do(ctx context.Context, method, suffix string, payload any) (int, []byte, error) {
+	var body io.Reader
+	if payload != nil {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return 0, nil, fmt.Errorf("firestore: marshal request: %w", err)
+		}
+		body = bytes.NewReader(b)
 	}
 	tok, err := c.tokens.Token(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("firestore: get access token: %w", err)
+		return 0, nil, fmt.Errorf("firestore: get access token: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+":runQuery", bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+suffix, body)
 	if err != nil {
-		return nil, fmt.Errorf("firestore: create request: %w", err)
+		return 0, nil, fmt.Errorf("firestore: create request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Content-Type", "application/json")
-
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("firestore: query editions: %w", err)
+		return 0, nil, fmt.Errorf("firestore: send request: %w", err)
 	}
 	defer resp.Body.Close()
-
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {
-		return nil, fmt.Errorf("firestore: read response: %w", err)
+		return 0, nil, fmt.Errorf("firestore: read response: %w", err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		msg := string(respBody)
-		if len(msg) > 500 {
-			msg = msg[:500] + "..."
-		}
-		return nil, fmt.Errorf("firestore: status %d: %s", resp.StatusCode, msg)
-	}
+	return resp.StatusCode, respBody, nil
+}
 
-	var rows []struct {
-		Document *struct {
-			Name   string           `json:"name"`
-			Fields map[string]value `json:"fields"`
-		} `json:"document"`
+func statusError(status int, body []byte) error {
+	msg := string(body)
+	if len(msg) > 500 {
+		msg = msg[:500] + "..."
 	}
-	if err := json.Unmarshal(respBody, &rows); err != nil {
-		return nil, fmt.Errorf("firestore: decode query result: %w", err)
-	}
-
-	editions := make([]Edition, 0, len(rows))
-	for _, row := range rows {
-		if row.Document == nil {
-			continue
-		}
-		ed, err := decodeEdition(row.Document.Fields)
-		if err != nil {
-			return nil, fmt.Errorf("firestore: decode %s: %w", row.Document.Name, err)
-		}
-		editions = append(editions, ed)
-	}
-	return editions, nil
+	return fmt.Errorf("firestore: status %d: %s", status, msg)
 }
 
 // --- Firestore value decoder ---

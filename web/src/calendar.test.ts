@@ -4,9 +4,11 @@ import {
   extractEditionSlotLabel,
   getMonthCalendarCells,
   groupEditionsByDate,
+  isRecentMonth,
   parseDateKey,
+  toMonthKey,
 } from "./calendar";
-import type { Edition } from "./types";
+import type { Edition, EditionIndexEntry } from "./types";
 
 function makeEdition(overrides: Partial<Edition>): Edition {
   return {
@@ -101,6 +103,51 @@ describe("groupEditionsByDate", () => {
       makeEdition({ editionId: "broken", createdAt: "" }),
     ]);
     expect(grouped.size).toBe(0);
+  });
+
+  it("works with lightweight EditionIndexEntry objects without items", () => {
+    const entries: EditionIndexEntry[] = [
+      {
+        editionId: "2026-12-20-pm",
+        status: "ready",
+        createdAt: "2026-12-20T18:00:00Z",
+      },
+      {
+        editionId: "2026-12-20-am",
+        status: "empty",
+        createdAt: "2026-12-20T07:00:00Z",
+      },
+    ];
+    const grouped = groupEditionsByDate(entries);
+    expect(grouped.get("2026-12-20")?.map((e) => e.editionId)).toEqual([
+      "2026-12-20-am",
+      "2026-12-20-pm",
+    ]);
+  });
+});
+
+describe("toMonthKey", () => {
+  it("formats zero-based months with leading zeros", () => {
+    expect(toMonthKey(2026, 0)).toBe("2026-01");
+    expect(toMonthKey(2026, 11)).toBe("2026-12");
+  });
+});
+
+describe("isRecentMonth", () => {
+  it("includes previous year December when Dublin time is January", () => {
+    // 2026-12-31T23:30:00Z is still Dec in Dublin; 2027-01-01T00:30:00Z is Jan in Dublin.
+    const janDublin = new Date("2027-01-01T00:30:00Z");
+    expect(isRecentMonth("2027-01", janDublin)).toBe(true);
+    expect(isRecentMonth("2026-12", janDublin)).toBe(true);
+    expect(isRecentMonth("2026-11", janDublin)).toBe(false);
+  });
+
+  it("evaluates month boundary using Europe/Dublin timezone", () => {
+    // 2026-11-30T23:30:00Z is 2026-11-30 in Dublin (still Nov, not Dec).
+    const lateNovUtc = new Date("2026-11-30T23:30:00Z");
+    expect(isRecentMonth("2026-11", lateNovUtc)).toBe(true);
+    expect(isRecentMonth("2026-10", lateNovUtc)).toBe(true);
+    expect(isRecentMonth("2026-12", lateNovUtc)).toBe(false);
   });
 });
 

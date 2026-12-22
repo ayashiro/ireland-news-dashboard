@@ -41,11 +41,37 @@ export interface Edition {
   expireAt: string;
 }
 
+/** カレンダー用の軽量データ。items は含まない。 */
+export interface EditionIndexEntry {
+  editionId: string;
+  status: string;
+  createdAt: string;
+}
+
 export interface EditionsResponse {
   projectId: string;
   databaseId: string;
   fetchedAt: string;
   cached: boolean;
   editions: Edition[];
+  /** 続きがなければ空文字。中身は解釈しない。 */
+  nextPageToken: string;
+}
+
+export interface EditionResponse {
+  fetchedAt: string;
+  cached: boolean;
+  edition: Edition;
+}
+
+export interface CalendarResponse {
+  fetchedAt: string;
+  cached: boolean;
+  month: string;
+  editions: EditionIndexEntry[];
+}
+
+export interface ApiErrorBody {
   error?: string;
+  code?: string;
 }

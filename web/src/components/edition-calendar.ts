@@ -13,21 +13,41 @@ import {
   getTodayDateKey,
   groupEditionsByDate,
   parseDateKey,
+  toMonthKey,
 } from "../calendar";
 import { ALL_EDITIONS_ID, formatEditionLabel } from "../format";
-import type { Edition } from "../types";
+import type { EditionIndexEntry } from "../types";
 
 export interface EditionSelectDetail {
   editionId: string;
 }
 
+export interface MonthRequestDetail {
+  /** YYYY-MM */
+  month: string;
+}
+
 @customElement("edition-calendar")
 export class EditionCalendar extends LitElement {
+  /** 取得済みの月（YYYY-MM）ごとの一覧。未取得の月はキーがない。 */
   @property({ attribute: false })
-  editions: readonly Edition[] = [];
+  months: ReadonlyMap<string, readonly EditionIndexEntry[]> = new Map();
 
+  /** 本文を取得済みのエディションの記事数。未取得なら件数を表示しない。 */
+  @property({ attribute: false })
+  itemCounts: ReadonlyMap<string, number> = new Map();
+
+  /** 表示中のエディション ID、ALL_EDITIONS_ID、または未確定の null。 */
   @property({ type: String })
   selectedEditionId: string | null = null;
+
+  /** 「すべて表示」中にカレンダーを開いたときの月を決めるために使う。 */
+  @property({ type: String })
+  latestEditionId: string | null = null;
+
+  /** 取得に失敗した月（YYYY-MM）。 */
+  @property({ attribute: false })
+  failedMonths: ReadonlySet<string> = new Set();
 
   @state()
   private open = false;
@@ -144,6 +164,13 @@ export class EditionCalendar extends LitElement {
       background: var(--md-sys-color-on-primary);
     }
 
+    .cal-status {
+      margin: 8px 0 0;
+      text-align: center;
+      font-size: 0.76rem;
+      color: var(--md-sys-color-on-surface-variant);
+    }
+
     .cal-slots {
       margin-top: 10px;
       padding-top: 10px;
@@ -230,35 +257,26 @@ export class EditionCalendar extends LitElement {
     super.disconnectedCallback();
   }
 
-  private getSelectedEdition(): Edition | undefined {
-    if (this.editions.length === 0) return undefined;
-    return (
-      this.editions.find((ed) => ed.editionId === this.selectedEditionId) ??
-      this.editions[0]
-    );
+  private countSuffix(editionId: string, status?: string): string {
+    const count =
+      this.itemCounts.get(editionId) ?? (status === "empty" ? 0 : undefined);
+    return count === undefined ? "" : ` (${count})`;
   }
 
   private getTriggerLabel(): string {
-    if (this.editions.length === 0) {
-      return "エディションなし";
-    }
-    if (this.selectedEditionId === ALL_EDITIONS_ID) {
-      const total = this.editions.reduce(
-        (sum, ed) => sum + (ed.items ? ed.items.length : 0),
-        0
-      );
-      return `すべて (${total})`;
-    }
-    const ed = this.getSelectedEdition();
-    if (!ed) return "エディションなし";
-    const count = ed.items ? ed.items.length : 0;
-    return `${formatEditionLabel(ed.editionId)} (${count})`;
+    const id = this.selectedEditionId;
+    if (!id) return "エディションなし";
+    if (id === ALL_EDITIONS_ID) return "すべて";
+    return `${formatEditionLabel(id)}${this.countSuffix(id)}`;
   }
 
   private syncMonthToSelected(): void {
-    const ed = this.getSelectedEdition();
-    if (!ed) return;
-    const dateKey = extractEditionDate(ed);
+    const id =
+      this.selectedEditionId === ALL_EDITIONS_ID
+        ? this.latestEditionId
+        : this.selectedEditionId;
+    if (!id) return;
+    const dateKey = extractEditionDate({ editionId: id, createdAt: "" });
     if (!dateKey) return;
     const parsed = parseDateKey(dateKey);
     if (!parsed) return;
@@ -276,11 +294,22 @@ export class EditionCalendar extends LitElement {
     );
   }
 
+  private requestViewMonth(): void {
+    this.dispatchEvent(
+      new CustomEvent<MonthRequestDetail>("month-request", {
+        detail: { month: toMonthKey(this.viewYear, this.viewMonth) },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
   private toggleOpen(): void {
-    if (!this.open) {
-      this.syncMonthToSelected();
-    }
     this.open = !this.open;
+    if (this.open) {
+      this.syncMonthToSelected();
+      this.requestViewMonth();
+    }
   }
 
   private prevMonth(): void {
@@ -290,6 +319,7 @@ export class EditionCalendar extends LitElement {
     } else {
       this.viewMonth -= 1;
     }
+    this.requestViewMonth();
   }
 
   private nextMonth(): void {
@@ -299,16 +329,22 @@ export class EditionCalendar extends LitElement {
     } else {
       this.viewMonth += 1;
     }
+    this.requestViewMonth();
   }
 
   override render() {
-    const disabled = this.editions.length === 0;
-    const byDate = groupEditionsByDate(this.editions);
-    const selectedEd =
+    const disabled = this.selectedEditionId === null;
+    const monthKey = toMonthKey(this.viewYear, this.viewMonth);
+    const entries = this.months.get(monthKey);
+    const failed = this.failedMonths.has(monthKey);
+    const byDate = groupEditionsByDate(entries ?? []);
+    const selectedId =
       this.selectedEditionId === ALL_EDITIONS_ID
-        ? undefined
-        : this.getSelectedEdition();
-    const selectedDateKey = selectedEd ? extractEditionDate(selectedEd) : null;
+        ? null
+        : this.selectedEditionId;
+    const selectedDateKey = selectedId
+      ? extractEditionDate({ editionId: selectedId, createdAt: "" })
+      : null;
     const todayKey = getTodayDateKey();
     const cells = getMonthCalendarCells(this.viewYear, this.viewMonth);
     const dayEditions = selectedDateKey
@@ -414,6 +450,21 @@ export class EditionCalendar extends LitElement {
                 })}
               </div>
 
+              ${failed
+                ? html`<p class="cal-status" role="status">
+                    この月を読み込めませんでした。
+                    <button
+                      type="button"
+                      class="cal-slot-btn"
+                      @click=${this.requestViewMonth}
+                    >
+                      再試行
+                    </button>
+                  </p>`
+                : !entries
+                  ? html`<p class="cal-status" role="status">読み込み中...</p>`
+                  : nothing}
+
               ${selectedDateKey && dayEditions.length > 0
                 ? html`
                     <div class="cal-slots">
@@ -422,9 +473,7 @@ export class EditionCalendar extends LitElement {
                       </span>
                       <div class="cal-slots-row">
                         ${dayEditions.map((ed) => {
-                          const isActive =
-                            ed.editionId === selectedEd?.editionId;
-                          const count = ed.items ? ed.items.length : 0;
+                          const isActive = ed.editionId === selectedId;
                           return html`
                             <button
                               type="button"
@@ -434,7 +483,7 @@ export class EditionCalendar extends LitElement {
                                 this.open = false;
                               }}
                             >
-                              ${extractEditionSlotLabel(ed.editionId)} (${count})
+                              ${extractEditionSlotLabel(ed.editionId)}${this.countSuffix(ed.editionId, ed.status)}
                             </button>
                           `;
                         })}

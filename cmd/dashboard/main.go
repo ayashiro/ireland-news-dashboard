@@ -33,16 +33,16 @@ func main() {
 	projectID := envOrDefault("GCP_PROJECT_ID", envOrDefault("GOOGLE_CLOUD_PROJECT", "renbaitter"))
 	databaseID := envOrDefault("FIRESTORE_DATABASE_ID", "ireland-news")
 	port := envOrDefault("PORT", "8080")
-	defaultLimit := envIntOrDefault("DEFAULT_LIMIT", 20)
+	defaultPageSize := envIntOrDefault("DEFAULT_PAGE_SIZE", 5)
 	cacheTTL := envDurationOrDefault("CACHE_TTL", 60*time.Second)
 
 	client := firestore.NewClient(projectID, databaseID)
 	handler := web.NewHandler(client, web.Config{
-		ProjectID:    projectID,
-		DatabaseID:   databaseID,
-		DefaultLimit: defaultLimit,
-		CacheTTL:     cacheTTL,
-		Logger:       logger,
+		ProjectID:       projectID,
+		DatabaseID:      databaseID,
+		DefaultPageSize: defaultPageSize,
+		CacheTTL:        cacheTTL,
+		Logger:          logger,
 	})
 
 	srv := &http.Server{

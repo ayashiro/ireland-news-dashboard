@@ -1,19 +1,20 @@
 # ireland-news-dashboard
 
-A lightweight Go + TypeScript web application that reads collected Ireland news editions from Cloud Firestore (`ireland-news`) and displays them in a responsive dashboard.
+A lightweight Go + TypeScript (Lit + Material Web) web application that reads collected Ireland news editions from Cloud Firestore (`ireland-news`) and displays them in a responsive dashboard.
 
 ## Architecture
 
-- **Backend (`cmd/dashboard`, `internal/`)**: Go HTTP server that reads `editions` directly from Cloud Firestore via the REST API (zero external Go dependencies) and serves both `/api/editions` and the compiled frontend assets embedded via `embed.FS`.
-- **Frontend (`web/`)**: TypeScript + Vite application. In development, Vite runs with HMR and proxies `/api` and `/healthz` to the Go backend; for production, `npm run build` outputs static assets to `internal/web/static/`.
+- **Backend (`cmd/dashboard`, `internal/`)**: Go HTTP server that reads `editions` directly from Cloud Firestore via the REST API (zero external Go dependencies) and serves the API endpoints plus the compiled frontend assets embedded via `embed.FS`.
+- **Frontend (`web/`)**: TypeScript + Lit + Vite application using Material Web (M3). On initial load it fetches only the latest edition (`pageSize=1`), loads calendar months on demand, fetches individual editions as selected, and paginates the "Show all" feed with a "Load more" button. In development, Vite runs with HMR and proxies `/api` and `/healthz` to the Go backend; for production, `npm run build` outputs static assets to `internal/web/static/`.
 
-## Features
+## API Endpoints
 
-- Reads `editions` directly from Cloud Firestore via the REST API (zero external Go dependencies).
-- Edition switcher (latest, past editions, or all editions combined).
-- Category filters (`weather_warning`, `transport`, `living`, `visa`, `event`, `other`) and instant keyword search.
-- Displays verified source links, Dublin/JST timestamps, and model/token metadata.
-- Built-in short-lived in-memory cache (`60s` default) with manual refresh (`?refresh=1`).
+- `GET /api/editions?pageSize=N&pageToken=...` — Returns editions newest first using a Firestore cursor (`pageSize` defaults to `DEFAULT_PAGE_SIZE`, max `20`).
+- `GET /api/editions/{editionId}` — Returns a single edition (`404` if not found or expired by TTL).
+- `GET /api/calendar?month=YYYY-MM` — Returns lightweight index entries (`editionId`, `status`, `createdAt`) for the given month (Dublin date).
+- `GET /healthz` — Health check endpoint.
+
+All `/api/*` endpoints share a per-key in-memory TTL cache (`CACHE_TTL`, max `128` entries) and accept `?refresh=1` or `?refresh=true` to bypass the cache. Errors and `404` responses are not cached.
 
 ## Prerequisites
 
@@ -27,8 +28,8 @@ A lightweight Go + TypeScript web application that reads collected Ireland news 
 | `GCP_PROJECT_ID` | `renbaitter` | GCP / Firebase project ID |
 | `FIRESTORE_DATABASE_ID` | `ireland-news` | Named Firestore database ID |
 | `PORT` | `8080` | HTTP server port |
-| `DEFAULT_LIMIT` | `20` | Default number of recent editions fetched |
-| `CACHE_TTL` | `60s` | In-memory cache duration for Firestore queries |
+| `DEFAULT_PAGE_SIZE` | `5` | Default page size for `/api/editions` (max `20`) |
+| `CACHE_TTL` | `60s` | Per-key in-memory cache duration for Firestore queries |
 | `FIRESTORE_ACCESS_TOKEN` | (none) | Optional static token; locally falls back to ADC, on Cloud Run uses the metadata server |
 | `VITE_API_TARGET` | `http://localhost:8080` | Backend URL proxied by Vite during frontend development |
 

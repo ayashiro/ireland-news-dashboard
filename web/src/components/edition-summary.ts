@@ -1,15 +1,17 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import { ALL_EDITIONS_ID, formatDateTime, formatEditionLabel } from "../format";
+import { formatDateTime, formatEditionLabel } from "../format";
 import type { Edition } from "../types";
 
 @customElement("edition-summary")
 export class EditionSummary extends LitElement {
+  /** 単一表示のときのエディション。読み込み中は undefined。 */
   @property({ attribute: false })
-  editions: readonly Edition[] = [];
+  edition?: Edition;
 
-  @property({ type: String })
-  selectedEditionId: string | null = null;
+  /** 「すべて表示」のときに読み込み済みのエディション。単一表示では null。 */
+  @property({ attribute: false })
+  feed: readonly Edition[] | null = null;
 
   static override styles = css`
     :host {
@@ -52,12 +54,9 @@ export class EditionSummary extends LitElement {
   `;
 
   override render() {
-    if (this.editions.length === 0) {
-      return nothing;
-    }
-
-    if (this.selectedEditionId === ALL_EDITIONS_ID) {
-      const total = this.editions.reduce(
+    if (this.feed) {
+      if (this.feed.length === 0) return nothing;
+      const total = this.feed.reduce(
         (sum, ed) => sum + (ed.items ? ed.items.length : 0),
         0
       );
@@ -65,17 +64,15 @@ export class EditionSummary extends LitElement {
         <section class="summary" aria-live="polite">
           <div class="summary-main">
             <span class="summary-title">
-              全エディション表示（直近 ${this.editions.length} 回）
+              全エディション表示（${this.feed.length} 回分を読み込み済み）
             </span>
-            <span>合計 ${total} 件の記事</span>
+            <span>${total} 件の記事</span>
           </div>
         </section>
       `;
     }
 
-    const ed =
-      this.editions.find((e) => e.editionId === this.selectedEditionId) ??
-      this.editions[0];
+    const ed = this.edition;
     if (!ed) {
       return nothing;
     }

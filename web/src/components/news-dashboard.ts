@@ -1,3 +1,4 @@
+import "@material/web/button/outlined-button.js";
 import "@material/web/progress/linear-progress.js";
 import "./edition-calendar";
 import "./edition-summary";
@@ -5,26 +6,63 @@ import "./news-card";
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
+import { ApiError, getCalendar, getEdition, listEditions } from "../api";
+import { isRecentMonth } from "../calendar";
 import { ALL_EDITIONS_ID, formatDateTime } from "../format";
-import type { DisplayNewsItem, Edition, EditionsResponse } from "../types";
-import type { EditionSelectDetail } from "./edition-calendar";
+import type { DisplayNewsItem, Edition, EditionIndexEntry } from "../types";
+import type { EditionSelectDetail, MonthRequestDetail } from "./edition-calendar";
+
+const INITIAL_PAGE_SIZE = 1;
+const FEED_PAGE_SIZE = 5;
+
+function toMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
 @customElement("news-dashboard")
 export class NewsDashboard extends LitElement {
+  /** 本文を取得済みのエディション。作成後に変わらないので再取得しない。 */
   @state()
-  private editions: Edition[] = [];
+  private editionsById: ReadonlyMap<string, Edition> = new Map();
 
+  /** 新しい順に連続して読み込んだエディションの ID。 */
+  @state()
+  private feedIds: readonly string[] = [];
+
+  /** feedIds の続きのトークン。空文字なら最後まで読み込み済み。 */
+  @state()
+  private nextPageToken = "";
+
+  @state()
+  private months: ReadonlyMap<string, readonly EditionIndexEntry[]> = new Map();
+
+  @state()
+  private failedMonths: ReadonlySet<string> = new Set();
+
+  /** null は「最新を表示」。初回取得が終わるまでも null。 */
   @state()
   private selectedEditionId: string | null = null;
 
   @state()
-  private loading = false;
+  private initialLoading = false;
+
+  @state()
+  private loadingEditionId: string | null = null;
+
+  @state()
+  private loadingMore = false;
 
   @state()
   private fetchedAt = "";
 
   @state()
   private errorMessage = "";
+
+  @state()
+  private moreErrorMessage = "";
+
+  private readonly pendingMonths = new Set<string>();
 
   static override styles = css`
     :host {
@@ -132,6 +170,13 @@ export class NewsDashboard extends LitElement {
       gap: 16px;
     }
 
+    .feed-footer {
+      margin-top: 24px;
+      text-align: center;
+      font-size: 0.85rem;
+      color: var(--md-sys-color-on-surface-variant);
+    }
+
     .footer {
       border-top: 1px solid var(--md-sys-color-outline-variant);
       background: var(--md-sys-color-surface-container-lowest);
@@ -162,82 +207,189 @@ export class NewsDashboard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    void this.fetchEditions();
+    void this.loadLatest();
   }
 
-  private getActiveItems(): DisplayNewsItem[] {
-    if (this.editions.length === 0) return [];
-    if (this.selectedEditionId === ALL_EDITIONS_ID) {
-      return this.editions.flatMap((ed) =>
-        (ed.items ?? []).map((item) => ({ ...item, editionId: ed.editionId }))
-      );
+  private get latestEditionId(): string | null {
+    return this.feedIds[0] ?? null;
+  }
+
+  private get showAll(): boolean {
+    return this.selectedEditionId === ALL_EDITIONS_ID;
+  }
+
+  private getFeed(): Edition[] {
+    return this.feedIds.flatMap((id) => this.editionsById.get(id) ?? []);
+  }
+
+  private getActiveEditions(): Edition[] {
+    if (this.showAll) return this.getFeed();
+    const id = this.selectedEditionId ?? this.latestEditionId;
+    const ed = id ? this.editionsById.get(id) : undefined;
+    return ed ? [ed] : [];
+  }
+
+  private storeEditions(editions: readonly Edition[]): void {
+    const next = new Map(this.editionsById);
+    for (const ed of editions) next.set(ed.editionId, ed);
+    this.editionsById = next;
+  }
+
+  /** 初回表示。最新の 1 件だけを取得する。 */
+  private async loadLatest(): Promise<void> {
+    this.initialLoading = true;
+    this.errorMessage = "";
+    try {
+      const data = await listEditions(INITIAL_PAGE_SIZE);
+      this.storeEditions(data.editions);
+      this.feedIds = data.editions.map((ed) => ed.editionId);
+      this.nextPageToken = data.nextPageToken;
+      this.fetchedAt = data.fetchedAt;
+    } catch (err: unknown) {
+      this.errorMessage = toMessage(err);
+    } finally {
+      this.initialLoading = false;
     }
-    const ed =
-      this.editions.find((e) => e.editionId === this.selectedEditionId) ??
-      this.editions[0];
-    if (!ed) return [];
-    return (ed.items ?? []).map((item) => ({
-      ...item,
-      editionId: ed.editionId,
-    }));
+  }
+
+  /** 「すべて表示」の次のページを末尾に追加する。 */
+  private async loadMore(): Promise<void> {
+    if (this.loadingMore || !this.nextPageToken) return;
+    this.loadingMore = true;
+    this.moreErrorMessage = "";
+    try {
+      const data = await listEditions(FEED_PAGE_SIZE, this.nextPageToken);
+      this.storeEditions(data.editions);
+      this.feedIds = [
+        ...new Set([...this.feedIds, ...data.editions.map((e) => e.editionId)]),
+      ];
+      this.nextPageToken = data.nextPageToken;
+      this.fetchedAt = data.fetchedAt;
+    } catch (err: unknown) {
+      this.moreErrorMessage = toMessage(err);
+    } finally {
+      this.loadingMore = false;
+    }
+  }
+
+  private async loadEdition(editionId: string): Promise<void> {
+    if (this.editionsById.has(editionId)) return;
+    this.loadingEditionId = editionId;
+    try {
+      const data = await getEdition(editionId);
+      this.storeEditions([data.edition]);
+      this.fetchedAt = data.fetchedAt;
+    } catch (err: unknown) {
+      // 応答を待つ間に別のエディションが選ばれていたら、古いエラーは出さない。
+      if (this.selectedEditionId !== editionId) return;
+      this.errorMessage =
+        err instanceof ApiError && err.status === 404
+          ? "このエディションは保存期間が過ぎたため表示できません。"
+          : toMessage(err);
+    } finally {
+      if (this.loadingEditionId === editionId) this.loadingEditionId = null;
+    }
+  }
+
+  private async loadMonth(month: string): Promise<void> {
+    if (this.pendingMonths.has(month)) return;
+    // 今月と先月は新しいエディションが増えうるので、開くたびに取り直す。
+    if (this.months.has(month) && !isRecentMonth(month)) return;
+    this.pendingMonths.add(month);
+    this.failedMonths = new Set(
+      [...this.failedMonths].filter((m) => m !== month)
+    );
+    try {
+      const data = await getCalendar(month);
+      this.months = new Map(this.months).set(month, data.editions);
+    } catch {
+      if (!this.months.has(month)) {
+        this.failedMonths = new Set(this.failedMonths).add(month);
+      }
+    } finally {
+      this.pendingMonths.delete(month);
+    }
   }
 
   private handleEditionSelect(event: CustomEvent<EditionSelectDetail>): void {
-    this.selectedEditionId = event.detail.editionId;
+    const { editionId } = event.detail;
+    this.selectedEditionId = editionId;
+    this.errorMessage = "";
+    if (editionId === ALL_EDITIONS_ID) {
+      // 初回は最新 1 件しかないので、1 ページ分を続けて読み込む。
+      if (this.feedIds.length <= INITIAL_PAGE_SIZE) void this.loadMore();
+      return;
+    }
+    void this.loadEdition(editionId);
   }
 
-  private async fetchEditions(): Promise<void> {
-    this.loading = true;
-    this.errorMessage = "";
+  private handleMonthRequest(event: CustomEvent<MonthRequestDetail>): void {
+    void this.loadMonth(event.detail.month);
+  }
 
-    try {
-      const res = await fetch("/api/editions", { cache: "no-store" });
-      // Backend /api/editions returns JSON conforming to EditionsResponse.
-      const data = (await res.json()) as EditionsResponse;
-      if (!res.ok) {
-        throw new Error(data.error ?? `HTTP ${res.status}`);
-      }
-
-      this.editions = Array.isArray(data.editions) ? data.editions : [];
-      if (
-        this.selectedEditionId !== null &&
-        this.selectedEditionId !== ALL_EDITIONS_ID &&
-        !this.editions.some((e) => e.editionId === this.selectedEditionId)
-      ) {
-        this.selectedEditionId = this.editions[0]?.editionId ?? null;
-      }
-      this.fetchedAt = data.fetchedAt;
-    } catch (err: unknown) {
-      this.errorMessage = err instanceof Error ? err.message : String(err);
-    } finally {
-      this.loading = false;
-    }
+  private get loading(): boolean {
+    return (
+      this.initialLoading || this.loadingMore || this.loadingEditionId !== null
+    );
   }
 
   private getBannerState(): { message: string; isError: boolean } | null {
     if (this.errorMessage) {
       return { message: `読み込みエラー: ${this.errorMessage}`, isError: true };
     }
-    if (this.loading && this.editions.length === 0) {
+    const hasItems = this.getActiveEditions().some(
+      (ed) => (ed.items ?? []).length > 0
+    );
+    const waiting = this.showAll
+      ? this.loadingMore && !hasItems
+      : this.initialLoading || this.loadingEditionId !== null;
+    if (waiting) {
       return { message: "ニュースを読み込み中...", isError: false };
     }
-    if (!this.loading && this.editions.length === 0) {
+    if (this.feedIds.length === 0) {
       return {
         message:
           "まだニュースエディションが保存されていません。収集ジョブの実行後に表示されます。",
         isError: false,
       };
     }
-    if (this.getActiveItems().length === 0) {
+    if (!hasItems) {
       return { message: "表示できるニュースはありません。", isError: false };
     }
     return null;
   }
 
+  private renderFeedFooter() {
+    if (!this.showAll) return nothing;
+    return html`
+      <div class="feed-footer">
+        ${this.moreErrorMessage
+          ? html`<p role="alert">読み込みエラー: ${this.moreErrorMessage}</p>`
+          : nothing}
+        ${this.nextPageToken
+          ? html`
+              <md-outlined-button
+                type="button"
+                ?disabled=${this.loadingMore}
+                @click=${this.loadMore}
+              >
+                ${this.loadingMore ? "読み込み中..." : "もっと見る"}
+              </md-outlined-button>
+            `
+          : html`<p>すべて読み込みました。</p>`}
+      </div>
+    `;
+  }
+
   override render() {
-    const items = this.getActiveItems();
+    const active = this.getActiveEditions();
+    const items: DisplayNewsItem[] = active.flatMap((ed) =>
+      (ed.items ?? []).map((item) => ({ ...item, editionId: ed.editionId }))
+    );
     const banner = this.getBannerState();
-    const showEditionTag = this.selectedEditionId === ALL_EDITIONS_ID;
+    const itemCounts = new Map(
+      [...this.editionsById].map(([id, ed]) => [id, (ed.items ?? []).length])
+    );
 
     return html`
       <header class="topbar">
@@ -251,9 +403,14 @@ export class NewsDashboard extends LitElement {
           </div>
           <div class="topbar-actions">
             <edition-calendar
-              .editions=${this.editions}
-              .selectedEditionId=${this.selectedEditionId}
+              .months=${this.months}
+              .failedMonths=${this.failedMonths}
+              .itemCounts=${itemCounts}
+              .latestEditionId=${this.latestEditionId}
+              .selectedEditionId=${this.selectedEditionId ??
+              this.latestEditionId}
               @edition-select=${this.handleEditionSelect}
+              @month-request=${this.handleMonthRequest}
             ></edition-calendar>
           </div>
         </div>
@@ -267,8 +424,8 @@ export class NewsDashboard extends LitElement {
 
       <main class="container main-content">
         <edition-summary
-          .editions=${this.editions}
-          .selectedEditionId=${this.selectedEditionId}
+          .edition=${this.showAll ? undefined : active[0]}
+          .feed=${this.showAll ? active : null}
         ></edition-summary>
 
         ${banner
@@ -283,15 +440,18 @@ export class NewsDashboard extends LitElement {
           : nothing}
 
         <section class="news-grid" aria-label="ニュース一覧">
-          ${items.map(
+          ${repeat(
+            items,
+            (item) => `${item.editionId}/${item.id}`,
             (item) => html`
               <news-card
                 .item=${item}
-                ?showEditionTag=${showEditionTag}
+                ?showEditionTag=${this.showAll}
               ></news-card>
             `
           )}
         </section>
+        ${this.renderFeedFooter()}
       </main>
 
       <footer class="footer">
