@@ -4,7 +4,7 @@ import "./edition-calendar";
 import "./edition-summary";
 import "./news-card";
 
-import { LitElement, css, html, nothing } from "lit";
+import { LitElement, html, nothing, unsafeCSS } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { ApiError, getCalendar, getEdition, listEditions } from "../api";
@@ -12,6 +12,7 @@ import { isRecentMonth } from "../calendar";
 import { ALL_EDITIONS_ID, formatDateTime } from "../format";
 import type { DisplayNewsItem, Edition, EditionIndexEntry } from "../types";
 import type { EditionSelectDetail, MonthRequestDetail } from "./edition-calendar";
+import styles from "./news-dashboard.css?inline";
 
 const INITIAL_PAGE_SIZE = 1;
 const FEED_PAGE_SIZE = 5;
@@ -22,15 +23,15 @@ function toMessage(err: unknown): string {
 
 @customElement("news-dashboard")
 export class NewsDashboard extends LitElement {
-  /** 本文を取得済みのエディション。作成後に変わらないので再取得しない。 */
+  /** Loaded editions with full bodies. Immutable after creation, so never refetched. */
   @state()
   private editionsById: ReadonlyMap<string, Edition> = new Map();
 
-  /** 新しい順に連続して読み込んだエディションの ID。 */
+  /** Contiguous edition IDs loaded from newest downward. */
   @state()
   private feedIds: readonly string[] = [];
 
-  /** feedIds の続きのトークン。空文字なら最後まで読み込み済み。 */
+  /** Cursor for the next page of feedIds; empty string when all editions are loaded. */
   @state()
   private nextPageToken = "";
 
@@ -40,7 +41,7 @@ export class NewsDashboard extends LitElement {
   @state()
   private failedMonths: ReadonlySet<string> = new Set();
 
-  /** null は「最新を表示」。初回取得が終わるまでも null。 */
+  /** null displays the latest edition (also used before the initial load completes). */
   @state()
   private selectedEditionId: string | null = null;
 
@@ -64,146 +65,7 @@ export class NewsDashboard extends LitElement {
 
   private readonly pendingMonths = new Set<string>();
 
-  static override styles = css`
-    :host {
-      display: flex;
-      flex-direction: column;
-      min-height: 100vh;
-    }
-
-    .container {
-      max-width: 1120px;
-      width: 100%;
-      margin: 0 auto;
-      padding: 0 20px;
-      box-sizing: border-box;
-    }
-
-    .topbar {
-      background: var(--md-sys-color-surface-container-lowest);
-      border-bottom: 1px solid var(--md-sys-color-outline-variant);
-      position: sticky;
-      top: 0;
-      z-index: 20;
-    }
-
-    .topbar-inner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding-top: 12px;
-      padding-bottom: 12px;
-      flex-wrap: wrap;
-    }
-
-    .loading-bar {
-      width: 100%;
-      display: block;
-      --md-linear-progress-track-height: 3px;
-      --md-linear-progress-active-indicator-height: 3px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .brand-mark {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--radius-md);
-      background: var(--md-sys-color-primary);
-      color: var(--md-sys-color-on-primary);
-      display: grid;
-      place-items: center;
-      font-size: 20px;
-      flex-shrink: 0;
-    }
-
-    .brand h1 {
-      margin: 0;
-      font-size: 1.2rem;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-    }
-
-    .subtitle {
-      margin: 0;
-      font-size: 0.8rem;
-      color: var(--md-sys-color-on-surface-variant);
-    }
-
-    .topbar-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .main-content {
-      flex: 1;
-      padding-top: 20px;
-      padding-bottom: 48px;
-    }
-
-    .status-banner {
-      margin-top: 18px;
-      padding: 20px;
-      border-radius: var(--radius-lg);
-      border: 1px solid var(--md-sys-color-outline-variant);
-      background: var(--md-sys-color-surface-container-lowest);
-      text-align: center;
-      color: var(--md-sys-color-on-surface-variant);
-    }
-
-    .status-banner.error {
-      background: var(--md-sys-color-error-container);
-      border-color: var(--md-sys-color-error);
-      color: var(--md-sys-color-on-error-container);
-    }
-
-    .news-grid {
-      margin-top: 20px;
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-      gap: 16px;
-    }
-
-    .feed-footer {
-      margin-top: 24px;
-      text-align: center;
-      font-size: 0.85rem;
-      color: var(--md-sys-color-on-surface-variant);
-    }
-
-    .footer {
-      border-top: 1px solid var(--md-sys-color-outline-variant);
-      background: var(--md-sys-color-surface-container-lowest);
-      padding: 16px 0;
-      font-size: 0.78rem;
-      color: var(--md-sys-color-on-surface-variant);
-    }
-
-    .footer-inner {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    @media (max-width: 640px) {
-      .news-grid {
-        grid-template-columns: 1fr;
-      }
-      .topbar-actions {
-        width: 100%;
-      }
-      edition-calendar {
-        width: 100%;
-      }
-    }
-  `;
+  static override styles = unsafeCSS(styles);
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -235,7 +97,7 @@ export class NewsDashboard extends LitElement {
     this.editionsById = next;
   }
 
-  /** 初回表示。最新の 1 件だけを取得する。 */
+  /** Initial load: fetches only the latest single edition. */
   private async loadLatest(): Promise<void> {
     this.initialLoading = true;
     this.errorMessage = "";
@@ -252,7 +114,7 @@ export class NewsDashboard extends LitElement {
     }
   }
 
-  /** 「すべて表示」の次のページを末尾に追加する。 */
+  /** Appends the next page of editions to the "show all" feed. */
   private async loadMore(): Promise<void> {
     if (this.loadingMore || !this.nextPageToken) return;
     this.loadingMore = true;
@@ -280,7 +142,7 @@ export class NewsDashboard extends LitElement {
       this.storeEditions([data.edition]);
       this.fetchedAt = data.fetchedAt;
     } catch (err: unknown) {
-      // 応答を待つ間に別のエディションが選ばれていたら、古いエラーは出さない。
+      // Suppress stale errors if the user switched to another edition while waiting.
       if (this.selectedEditionId !== editionId) return;
       this.errorMessage =
         err instanceof ApiError && err.status === 404
@@ -293,7 +155,7 @@ export class NewsDashboard extends LitElement {
 
   private async loadMonth(month: string): Promise<void> {
     if (this.pendingMonths.has(month)) return;
-    // 今月と先月は新しいエディションが増えうるので、開くたびに取り直す。
+    // Refetch current and previous month on open because new editions may have arrived.
     if (this.months.has(month) && !isRecentMonth(month)) return;
     this.pendingMonths.add(month);
     this.failedMonths = new Set(
@@ -316,7 +178,7 @@ export class NewsDashboard extends LitElement {
     this.selectedEditionId = editionId;
     this.errorMessage = "";
     if (editionId === ALL_EDITIONS_ID) {
-      // 初回は最新 1 件しかないので、1 ページ分を続けて読み込む。
+      // Only the latest edition is loaded initially, so fetch the first additional page.
       if (this.feedIds.length <= INITIAL_PAGE_SIZE) void this.loadMore();
       return;
     }

@@ -1,57 +1,20 @@
-import { LitElement, css, html, nothing } from "lit";
+import { LitElement, html, nothing, unsafeCSS } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { formatDateTime, formatEditionLabel } from "../format";
 import type { Edition } from "../types";
+import styles from "./edition-summary.css?inline";
 
 @customElement("edition-summary")
 export class EditionSummary extends LitElement {
-  /** 単一表示のときのエディション。読み込み中は undefined。 */
+  /** Edition shown in single-edition view, or undefined while loading. */
   @property({ attribute: false })
   edition?: Edition;
 
-  /** 「すべて表示」のときに読み込み済みのエディション。単一表示では null。 */
+  /** Loaded editions in "show all" view, or null in single-edition view. */
   @property({ attribute: false })
   feed: readonly Edition[] | null = null;
 
-  static override styles = css`
-    :host {
-      display: block;
-    }
-
-    .summary {
-      background: var(--md-sys-color-surface-container-low);
-      border: 1px solid var(--md-sys-color-outline-variant);
-      border-radius: var(--radius-lg);
-      padding: 14px 20px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      font-size: 0.85rem;
-      color: var(--md-sys-color-on-surface-variant);
-    }
-
-    .summary-main {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .summary-title {
-      font-weight: 600;
-      color: var(--md-sys-color-on-surface);
-      font-size: 0.95rem;
-    }
-
-    .summary-stats {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      font-size: 0.8rem;
-    }
-  `;
+  static override styles = unsafeCSS(styles);
 
   override render() {
     if (this.feed) {

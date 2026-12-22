@@ -41,7 +41,7 @@ export interface Edition {
   expireAt: string;
 }
 
-/** カレンダー用の軽量データ。items は含まない。 */
+/** Lightweight edition metadata for the calendar. Excludes items. */
 export interface EditionIndexEntry {
   editionId: string;
   status: string;
@@ -54,7 +54,7 @@ export interface EditionsResponse {
   fetchedAt: string;
   cached: boolean;
   editions: Edition[];
-  /** 続きがなければ空文字。中身は解釈しない。 */
+  /** Empty string when there are no more pages. Treat as opaque. */
   nextPageToken: string;
 }
 

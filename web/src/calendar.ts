@@ -1,6 +1,6 @@
 import type { EditionIndexEntry } from "./types";
 
-/** Edition と EditionIndexEntry のどちらでも渡せる最小の形。 */
+/** Minimal shape accepted by helpers for both Edition and EditionIndexEntry. */
 export type DatedEdition = Pick<EditionIndexEntry, "editionId" | "createdAt">;
 
 const DATE_PREFIX_RE = /^(\d{4}-\d{2}-\d{2})(?:-|$)/;
@@ -81,12 +81,12 @@ export function parseDateKey(
   return { year, month: month - 1, day };
 }
 
-/** month は Date と同じ 0 始まり。戻り値は API の month 引数の形式。 */
+/** Zero-based month (matching Date). Returns the YYYY-MM format expected by the API. */
 export function toMonthKey(year: number, month: number): string {
   return `${year}-${String(month + 1).padStart(2, "0")}`;
 }
 
-/** 新しいエディションが増えうる月（ダブリン時間の今月と、月境界を考えた前月）。 */
+/** Returns true for the current and previous month in Europe/Dublin, where new editions may arrive. */
 export function isRecentMonth(monthKey: string, now = new Date()): boolean {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Dublin",
