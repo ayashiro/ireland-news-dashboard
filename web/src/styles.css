@@ -1,37 +1,49 @@
 :root {
-  /* Material Design 3 Color System (Emerald / Teal seed) */
-  --md-sys-color-primary: #006a60;
+  /* 基本色 */
+  --ink: #14234b;
+  --ink-soft: #34436b;
+  --sky: #d5e3ee;
+  --sky-light: #e9f0f6;
+  --paper: #ffffff;
+  --line: #c3cedb;
+  --outline: #7c8aa5;
+  --muted: #66728f;
+
+  /* 分野の色（ドアの色） */
+  --door-weather: #ffc629;
+  --on-door-weather: #14234b;
+  --door-transport: #1d4e9e;
+  --on-door-transport: #ffffff;
+  --door-living: #17614a;
+  --on-door-living: #ffffff;
+  --door-visa: #5e2750;
+  --on-door-visa: #ffffff;
+  --door-event: #c8293f;
+  --on-door-event: #ffffff;
+  --door-other: #c3ccd6;
+  --on-door-other: #14234b;
+
+  /* Material Web のトークンへの割り当て */
+  --md-sys-color-primary: var(--ink);
   --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #9ef2e4;
-  --md-sys-color-on-primary-container: #00201c;
-  --md-sys-color-secondary: #4a635f;
-  --md-sys-color-on-secondary: #ffffff;
-  --md-sys-color-secondary-container: #cce8e2;
-  --md-sys-color-on-secondary-container: #05201c;
-  --md-sys-color-surface: #f4fbf8;
-  --md-sys-color-surface-container-lowest: #ffffff;
-  --md-sys-color-surface-container-low: #eef5f2;
-  --md-sys-color-surface-container: #e8efec;
-  --md-sys-color-surface-container-high: #e3eae7;
-  --md-sys-color-on-surface: #161d1c;
-  --md-sys-color-on-surface-variant: #3f4947;
-  --md-sys-color-outline: #6f7977;
-  --md-sys-color-outline-variant: #bec9c6;
+  --md-sys-color-surface: var(--paper);
+  --md-sys-color-on-surface: var(--ink);
+  --md-sys-color-on-surface-variant: var(--ink-soft);
+  --md-sys-color-secondary-container: var(--sky);
+  --md-sys-color-on-secondary-container: var(--ink);
+  --md-sys-color-outline: var(--outline);
+  --md-sys-color-outline-variant: var(--line);
   --md-sys-color-error: #ba1a1a;
   --md-sys-color-error-container: #ffdad6;
   --md-sys-color-on-error-container: #410002;
 
-  /* Material Web Typography & Icons */
-  --md-ref-typeface-brand: "Roboto", "Noto Sans JP", -apple-system, BlinkMacSystemFont, sans-serif;
-  --md-ref-typeface-plain: "Roboto", "Noto Sans JP", -apple-system, BlinkMacSystemFont, sans-serif;
-  --md-icon-font: "Material Symbols Outlined";
+  /* Typography */
+  --md-ref-typeface-brand: "LINE Seed JP", "Hiragino Sans", sans-serif;
+  --md-ref-typeface-plain: "LINE Seed JP", "Hiragino Sans", sans-serif;
 
-  /* App accents & radii */
-  --warn-bg: #fff7ed;
-  --warn-border: #fdba74;
-  --warn-text: #9a3412;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  /* Layout */
+  --gutter: clamp(20px, 5vw, 64px);
+  --content: 1232px;
 }
 
 * {
@@ -40,9 +52,17 @@
 
 body {
   margin: 0;
-  font-family: var(--md-ref-typeface-plain);
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
-  line-height: 1.6;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "LINE Seed JP", "Hiragino Sans", sans-serif;
+  line-height: 1.7;
   -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
 }

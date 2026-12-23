@@ -1,0 +1,168 @@
+:host {
+  display: block;
+  max-width: 100%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.street {
+  overflow-x: auto;
+  max-width: 100%;
+  margin-top: 28px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline) transparent;
+}
+
+.terrace,
+.names {
+  display: flex;
+  gap: 14px;
+  width: max-content;
+  margin: 0 auto;
+  padding-inline: var(--gutter);
+}
+
+.terrace {
+  align-items: flex-end;
+  padding-top: 8px;
+}
+
+.door {
+  position: relative;
+  flex: 0 0 124px;
+  width: 124px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0;
+  border: 0;
+  border-radius: 62px 62px 0 0;
+  background: var(--door);
+  color: var(--on-door);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  transition: opacity 0.2s;
+}
+
+.door:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: -6px;
+}
+
+.door.p1 {
+  height: 236px;
+}
+
+.door.p2 {
+  height: 204px;
+}
+
+.door.p3 {
+  height: 182px;
+}
+
+.door.p4 {
+  height: 166px;
+}
+
+.door svg {
+  flex: none;
+  margin-top: 10px;
+}
+
+.door .month {
+  margin-top: 14px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.door .day {
+  margin-top: 4px;
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.door .knob {
+  position: absolute;
+  right: 12px;
+  bottom: 14px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pavement {
+  min-width: max-content;
+  background: var(--paper);
+}
+
+.names {
+  padding-block: 14px 8px;
+}
+
+.names div {
+  flex: 0 0 124px;
+  width: 124px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+  word-break: auto-phrase;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  transition: opacity 0.2s;
+}
+
+.dim {
+  opacity: 0.18;
+}
+
+.door.dim {
+  cursor: default;
+  pointer-events: none;
+}
+
+.weather_warning {
+  --door: var(--door-weather);
+  --on-door: var(--on-door-weather);
+}
+
+.transport {
+  --door: var(--door-transport);
+  --on-door: var(--on-door-transport);
+}
+
+.living {
+  --door: var(--door-living);
+  --on-door: var(--on-door-living);
+}
+
+.visa {
+  --door: var(--door-visa);
+  --on-door: var(--on-door-visa);
+}
+
+.event {
+  --door: var(--door-event);
+  --on-door: var(--on-door-event);
+}
+
+.other {
+  --door: var(--door-other);
+  --on-door: var(--on-door-other);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .door,
+  .names div {
+    transition: none;
+  }
+}

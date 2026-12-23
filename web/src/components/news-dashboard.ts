@@ -3,6 +3,7 @@ import "@material/web/progress/linear-progress.js";
 import "./edition-calendar";
 import "./edition-summary";
 import "./news-card";
+import "./news-terrace";
 
 import { LitElement, html, nothing, unsafeCSS } from "lit";
 import { customElement, state } from "lit/decorators.js";
@@ -15,14 +16,29 @@ import {
   listEditions,
 } from "../api";
 import { isRecentMonth } from "../calendar";
-import { ACTIVE_NEWS_ID, ALL_EDITIONS_ID, formatDateTime } from "../format";
+import {
+  ACTIVE_NEWS_ID,
+  ALL_EDITIONS_ID,
+  CATEGORY_LABELS,
+  CATEGORY_ORDER,
+  findNewestEditionId,
+  formatEditionHeading,
+  formatEditionUpdatedText,
+  groupActiveNews,
+  normalizeCategory,
+  sortActiveNews,
+} from "../format";
 import type {
   ActiveNewsItem,
-  DisplayNewsItem,
   Edition,
   EditionIndexEntry,
+  NewsCategory,
 } from "../types";
-import type { EditionSelectDetail, MonthRequestDetail } from "./edition-calendar";
+import type {
+  EditionSelectDetail,
+  MonthRequestDetail,
+} from "./edition-calendar";
+import type { DoorSelectDetail } from "./news-terrace";
 import styles from "./news-dashboard.css?inline";
 
 const FEED_PAGE_SIZE = 5;
@@ -68,14 +84,19 @@ export class NewsDashboard extends LitElement {
   @state()
   private selectedEditionId: string = ACTIVE_NEWS_ID;
 
+  /** Full-screen calendar view state. */
+  @state()
+  private calendarOpen = false;
+
+  /** Category filter in active view. */
+  @state()
+  private selectedCategory: "all" | NewsCategory = "all";
+
   @state()
   private loadingEditionId: string | null = null;
 
   @state()
   private loadingMore = false;
-
-  @state()
-  private fetchedAt = "";
 
   @state()
   private errorMessage = "";
@@ -93,7 +114,7 @@ export class NewsDashboard extends LitElement {
   }
 
   private get latestEditionId(): string | null {
-    return this.feedIds[0] ?? null;
+    return this.feedIds[0] ?? findNewestEditionId(this.activeItems);
   }
 
   private get showActive(): boolean {
@@ -108,11 +129,9 @@ export class NewsDashboard extends LitElement {
     return this.feedIds.flatMap((id) => this.editionsById.get(id) ?? []);
   }
 
-  private getSelectedEditions(): Edition[] {
-    if (this.showAll) return this.getFeed();
-    if (this.showActive) return [];
-    const ed = this.editionsById.get(this.selectedEditionId);
-    return ed ? [ed] : [];
+  private getSelectedEdition(): Edition | undefined {
+    if (this.showActive || this.showAll) return undefined;
+    return this.editionsById.get(this.selectedEditionId);
   }
 
   private storeEditions(editions: readonly Edition[]): void {
@@ -130,7 +149,6 @@ export class NewsDashboard extends LitElement {
       const data = await getActiveNews();
       this.activeItems = data.items;
       this.activeLoaded = true;
-      this.fetchedAt = data.fetchedAt;
     } catch (err: unknown) {
       if (this.showActive) {
         this.errorMessage = toMessage(err);
@@ -152,7 +170,6 @@ export class NewsDashboard extends LitElement {
       this.feedIds = data.editions.map((ed) => ed.editionId);
       this.nextPageToken = data.nextPageToken;
       this.feedLoaded = true;
-      this.fetchedAt = data.fetchedAt;
     } catch (err: unknown) {
       if (this.showAll) {
         this.errorMessage = toMessage(err);
@@ -174,7 +191,6 @@ export class NewsDashboard extends LitElement {
         ...new Set([...this.feedIds, ...data.editions.map((e) => e.editionId)]),
       ];
       this.nextPageToken = data.nextPageToken;
-      this.fetchedAt = data.fetchedAt;
     } catch (err: unknown) {
       this.moreErrorMessage = toMessage(err);
     } finally {
@@ -188,7 +204,6 @@ export class NewsDashboard extends LitElement {
     try {
       const data = await getEdition(editionId);
       this.storeEditions([data.edition]);
-      this.fetchedAt = data.fetchedAt;
     } catch (err: unknown) {
       // Suppress stale errors if the user switched to another edition while waiting.
       if (this.selectedEditionId !== editionId) return;
@@ -221,10 +236,11 @@ export class NewsDashboard extends LitElement {
     }
   }
 
-  private handleEditionSelect(event: CustomEvent<EditionSelectDetail>): void {
-    const { editionId } = event.detail;
+  private selectEdition(editionId: string): void {
+    this.calendarOpen = false;
     this.selectedEditionId = editionId;
     this.errorMessage = "";
+    window.scrollTo(0, 0);
     if (editionId === ACTIVE_NEWS_ID) {
       void this.loadActiveNews();
       return;
@@ -238,8 +254,39 @@ export class NewsDashboard extends LitElement {
     void this.loadEdition(editionId);
   }
 
+  private openCalendar(): void {
+    this.calendarOpen = true;
+    window.scrollTo(0, 0);
+  }
+
+  private closeCalendar(): void {
+    this.calendarOpen = false;
+    window.scrollTo(0, 0);
+  }
+
+  private handleEditionSelect(event: CustomEvent<EditionSelectDetail>): void {
+    this.selectEdition(event.detail.editionId);
+  }
+
   private handleMonthRequest(event: CustomEvent<MonthRequestDetail>): void {
     void this.loadMonth(event.detail.month);
+  }
+
+  private handleDoorSelect(event: CustomEvent<DoorSelectDetail>): void {
+    const targetKey = event.detail.key;
+    const rows = this.renderRoot.querySelectorAll("news-card");
+    for (const row of rows) {
+      if (row.getAttribute("data-item-key") === targetKey) {
+        const reduced =
+          typeof window !== "undefined" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        row.scrollIntoView({
+          behavior: reduced ? "auto" : "smooth",
+          block: "start",
+        });
+        break;
+      }
+    }
   }
 
   private get loading(): boolean {
@@ -248,51 +295,53 @@ export class NewsDashboard extends LitElement {
     );
   }
 
-  private getBannerState(): { message: string; isError: boolean } | null {
-    if (this.errorMessage) {
-      return { message: `読み込みエラー: ${this.errorMessage}`, isError: true };
-    }
-    if (this.showActive) {
-      if (this.loadingActive && !this.activeLoaded) {
-        return { message: "ニュースを読み込み中...", isError: false };
-      }
-      if (this.activeLoaded && this.activeItems.length === 0) {
-        return {
-          message:
-            "現在有効なニュースはありません。カレンダーから過去のエディションを表示できます。",
-          isError: false,
-        };
-      }
-      return null;
-    }
+  private getCalendarBackLabel(): string {
+    if (this.showActive) return "いま有効なニュース";
+    if (this.showAll) return "すべてのニュース";
+    return "ニュースに戻る";
+  }
 
-    const editions = this.getSelectedEditions();
-    const hasItems = editions.some((ed) => (ed.items ?? []).length > 0);
-    const waiting = this.showAll
-      ? this.loadingMore && !hasItems
-      : this.loadingEditionId !== null;
-    if (waiting) {
-      return { message: "ニュースを読み込み中...", isError: false };
-    }
-    if (this.showAll && this.feedLoaded && this.feedIds.length === 0) {
-      return {
-        message:
-          "まだニュースエディションが保存されていません。収集ジョブの実行後に表示されます。",
-        isError: false,
-      };
-    }
-    if (!hasItems) {
-      return { message: "表示できるニュースはありません。", isError: false };
-    }
-    return null;
+  private renderViewNav() {
+    return html`
+      <div class="bar">
+        <div class="brand">アイルランドニュース</div>
+        <nav class="views" aria-label="表示の切り替え">
+          <button
+            type="button"
+            aria-pressed=${String(this.showActive && !this.calendarOpen)}
+            @click=${() => this.selectEdition(ACTIVE_NEWS_ID)}
+          >
+            いま有効
+          </button>
+          <button
+            type="button"
+            aria-pressed=${String(this.showAll && !this.calendarOpen)}
+            @click=${() => this.selectEdition(ALL_EDITIONS_ID)}
+          >
+            すべて
+          </button>
+          <button
+            type="button"
+            aria-pressed=${String(this.calendarOpen)}
+            @click=${this.openCalendar}
+          >
+            日付で探す
+          </button>
+        </nav>
+      </div>
+    `;
   }
 
   private renderFeedFooter() {
-    if (!this.showAll || !this.feedLoaded) return nothing;
+    if (!this.showAll || !this.feedLoaded || this.feedIds.length === 0) {
+      return nothing;
+    }
     return html`
       <div class="feed-footer">
         ${this.moreErrorMessage
-          ? html`<p role="alert">読み込みエラー: ${this.moreErrorMessage}</p>`
+          ? html`<p class="more-error" role="alert">
+              読み込みエラー: ${this.moreErrorMessage}
+            </p>`
           : nothing}
         ${this.nextPageToken
           ? html`
@@ -309,93 +358,290 @@ export class NewsDashboard extends LitElement {
     `;
   }
 
-  override render() {
-    const selectedEditions = this.getSelectedEditions();
-    const items: DisplayNewsItem[] = this.showActive
-      ? [...this.activeItems]
-      : selectedEditions.flatMap((ed) =>
-          (ed.items ?? []).map((item) => ({ ...item, editionId: ed.editionId }))
-        );
-    const banner = this.getBannerState();
-    const itemCounts = new Map(
-      [...this.editionsById].map(([id, ed]) => [id, (ed.items ?? []).length])
-    );
+  private renderActiveMain(
+    sortedActive: readonly ActiveNewsItem[],
+    effectiveCategory: "all" | NewsCategory,
+    presentCategories: readonly NewsCategory[],
+    now: Date
+  ) {
+    if (this.errorMessage) {
+      return html`
+        <section class="status-banner error" role="alert">
+          読み込みエラー: ${this.errorMessage}
+        </section>
+      `;
+    }
+    if (this.loadingActive && !this.activeLoaded) {
+      return html`
+        <section class="status-banner" role="status">
+          ニュースを読み込み中...
+        </section>
+      `;
+    }
+    if (this.activeLoaded && sortedActive.length === 0) {
+      return html`
+        <section class="empty-state" role="status">
+          <p>現在有効なニュースはありません。</p>
+          <button
+            type="button"
+            class="primary-btn"
+            @click=${this.openCalendar}
+          >
+            日付で探す
+          </button>
+        </section>
+      `;
+    }
+
+    const filtered =
+      effectiveCategory === "all"
+        ? sortedActive
+        : sortedActive.filter(
+            (item) => normalizeCategory(item.category) === effectiveCategory
+          );
+    const groups = groupActiveNews(filtered, now);
 
     return html`
-      <header class="topbar">
-        <div class="container topbar-inner">
-          <div class="brand">
-            <div class="brand-mark" aria-hidden="true">☘</div>
-            <div>
-              <h1>Ireland News Dashboard</h1>
-              <p class="subtitle">アイルランド生活ニュース・エディション一覧</p>
-            </div>
-          </div>
-          <div class="topbar-actions">
-            <edition-calendar
-              .months=${this.months}
-              .failedMonths=${this.failedMonths}
-              .itemCounts=${itemCounts}
-              .latestEditionId=${this.latestEditionId}
-              .selectedEditionId=${this.selectedEditionId}
-              @edition-select=${this.handleEditionSelect}
-              @month-request=${this.handleMonthRequest}
-            ></edition-calendar>
-          </div>
-        </div>
+      <div class="chips" role="group" aria-label="分野で絞り込む">
+        <button
+          type="button"
+          aria-pressed=${String(effectiveCategory === "all")}
+          @click=${() => {
+            this.selectedCategory = "all";
+          }}
+        >
+          すべての分野
+        </button>
+        ${presentCategories.map(
+          (cat) => html`
+            <button
+              type="button"
+              aria-pressed=${String(effectiveCategory === cat)}
+              @click=${() => {
+                this.selectedCategory = cat;
+              }}
+            >
+              <span class=${`mini ${cat}`} aria-hidden="true"></span>
+              ${CATEGORY_LABELS[cat]}
+            </button>
+          `
+        )}
+      </div>
+
+      ${groups.map(
+        (bucket) => html`
+          <section class="group">
+            <h2>${bucket.group}</h2>
+            ${repeat(
+              bucket.items,
+              (item) => `${item.editionId}/${item.id}`,
+              (item) => html`
+                <news-card
+                  data-item-key=${`${item.editionId}/${item.id}`}
+                  .item=${item}
+                  .now=${now}
+                ></news-card>
+              `
+            )}
+          </section>
+        `
+      )}
+    `;
+  }
+
+  private renderAllMain(feed: readonly Edition[], now: Date) {
+    if (this.errorMessage) {
+      return html`
+        <section class="status-banner error" role="alert">
+          読み込みエラー: ${this.errorMessage}
+        </section>
+      `;
+    }
+    const editionsWithItems = feed.filter((ed) => (ed.items ?? []).length > 0);
+    if (this.loadingMore && editionsWithItems.length === 0) {
+      return html`
+        <section class="status-banner" role="status">
+          ニュースを読み込み中...
+        </section>
+      `;
+    }
+    if (this.feedLoaded && this.feedIds.length === 0) {
+      return html`
+        <section class="status-banner" role="status">
+          まだニュースエディションが保存されていません。収集ジョブの実行後に表示されます。
+        </section>
+      `;
+    }
+    if (this.feedLoaded && editionsWithItems.length === 0) {
+      return html`
+        <section class="status-banner" role="status">
+          表示できるニュースはありません。
+        </section>
+      `;
+    }
+
+    return html`
+      ${editionsWithItems.map(
+        (ed) => html`
+          <section class="group">
+            <h2>${formatEditionHeading(ed.editionId, now)}</h2>
+            ${repeat(
+              ed.items ?? [],
+              (item) => `${ed.editionId}/${item.id}`,
+              (item) => html`
+                <news-card
+                  .item=${{ ...item, editionId: ed.editionId }}
+                  .now=${now}
+                ></news-card>
+              `
+            )}
+          </section>
+        `
+      )}
+      ${this.renderFeedFooter()}
+    `;
+  }
+
+  private renderSingleEditionMain(edition: Edition | undefined, now: Date) {
+    if (this.errorMessage) {
+      return html`
+        <section class="status-banner error" role="alert">
+          読み込みエラー: ${this.errorMessage}
+        </section>
+      `;
+    }
+    if (this.loadingEditionId !== null && !edition) {
+      return html`
+        <section class="status-banner" role="status">
+          ニュースを読み込み中...
+        </section>
+      `;
+    }
+    const items = edition?.items ?? [];
+    if (items.length === 0) {
+      return html`
+        <section class="status-banner" role="status">
+          表示できるニュースはありません。
+        </section>
+      `;
+    }
+    const editionId = edition?.editionId ?? this.selectedEditionId;
+
+    return html`
+      <section class="single-edition" aria-label="ニュース一覧">
+        ${repeat(
+          items,
+          (item) => `${editionId}/${item.id}`,
+          (item) => html`
+            <news-card
+              .item=${{ ...item, editionId }}
+              .now=${now}
+            ></news-card>
+          `
+        )}
+      </section>
+    `;
+  }
+
+  override render() {
+    if (this.calendarOpen) {
+      return html`
         ${this.loading
           ? html`<md-linear-progress
               indeterminate
               class="loading-bar"
             ></md-linear-progress>`
           : nothing}
-      </header>
+        <edition-calendar
+          .months=${this.months}
+          .failedMonths=${this.failedMonths}
+          .latestEditionId=${this.latestEditionId}
+          .selectedEditionId=${this.selectedEditionId}
+          .backLabel=${this.getCalendarBackLabel()}
+          @edition-select=${this.handleEditionSelect}
+          @month-request=${this.handleMonthRequest}
+          @calendar-close=${this.closeCalendar}
+        ></edition-calendar>
+      `;
+    }
 
-      <main class="container main-content">
-        <edition-summary
-          .activeCount=${this.showActive && this.activeLoaded
-            ? this.activeItems.length
-            : null}
-          .edition=${!this.showActive && !this.showAll
-            ? selectedEditions[0]
-            : undefined}
-          .feed=${this.showAll ? selectedEditions : null}
-        ></edition-summary>
+    const now = new Date();
+    const sortedActive = sortActiveNews(this.activeItems);
+    const presentSet = new Set(
+      sortedActive.map((item) => normalizeCategory(item.category))
+    );
+    const presentCategories = CATEGORY_ORDER.filter((cat) =>
+      presentSet.has(cat)
+    );
+    const effectiveCategory: "all" | NewsCategory =
+      this.selectedCategory !== "all" && presentSet.has(this.selectedCategory)
+        ? this.selectedCategory
+        : "all";
 
-        ${banner
+    const newestActiveEditionId = findNewestEditionId(sortedActive);
+    const activeUpdatedText = newestActiveEditionId
+      ? formatEditionUpdatedText(newestActiveEditionId)
+      : "";
+    const showTerrace = this.showActive && sortedActive.length > 0;
+    const feed = this.showAll ? this.getFeed() : [];
+    const selectedEdition = this.getSelectedEdition();
+
+    return html`
+      ${this.loading
+        ? html`<md-linear-progress
+            indeterminate
+            class="loading-bar"
+          ></md-linear-progress>`
+        : nothing}
+
+      <header class=${`top${showTerrace ? "" : " no-terrace"}`}>
+        <div class="wrap">
+          ${this.renderViewNav()}
+          ${this.showActive
+            ? sortedActive.length > 0
+              ? html`
+                  <h1>期限の近い順に${sortedActive.length}件</h1>
+                  <p class="intro">
+                    ${activeUpdatedText}背の高いドアほど重要なニュースです。
+                  </p>
+                `
+              : html`<h1>いま有効なニュース</h1>`
+            : this.showAll
+              ? html`<h1>すべてのニュース</h1>`
+              : html`
+                  <h1>${formatEditionHeading(this.selectedEditionId, now)}</h1>
+                  <edition-summary .edition=${selectedEdition}></edition-summary>
+                `}
+        </div>
+
+        ${showTerrace
           ? html`
-              <section
-                class=${`status-banner${banner.isError ? " error" : ""}`}
-                role="status"
-              >
-                ${banner.message}
-              </section>
+              <news-terrace
+                .items=${sortedActive}
+                .selectedCategory=${effectiveCategory}
+                .now=${now}
+                @door-select=${this.handleDoorSelect}
+              ></news-terrace>
             `
           : nothing}
+      </header>
 
-        <section class="news-grid" aria-label="ニュース一覧">
-          ${repeat(
-            items,
-            (item) => `${item.editionId}/${item.id}`,
-            (item) => html`
-              <news-card
-                .item=${item}
-                ?showEditionTag=${this.showActive || this.showAll}
-              ></news-card>
-            `
-          )}
-        </section>
-        ${this.renderFeedFooter()}
+      <main class="wrap main">
+        ${this.showActive
+          ? this.renderActiveMain(
+              sortedActive,
+              effectiveCategory,
+              presentCategories,
+              now
+            )
+          : this.showAll
+            ? this.renderAllMain(feed, now)
+            : this.renderSingleEditionMain(selectedEdition, now)}
       </main>
 
-      <footer class="footer">
-        <div class="container footer-inner">
-          <span>Ireland News Dashboard</span>
-          <span>
-            ${this.fetchedAt
-              ? `最終取得: ${formatDateTime(this.fetchedAt, "Asia/Tokyo")} (JST)`
-              : ""}
-          </span>
+      <footer class="foot">
+        <div class="wrap">
+          「ごろまで」は記事の内容から推定した目安です。詳しくは元の記事で確認してください。
         </div>
       </footer>
     `;
