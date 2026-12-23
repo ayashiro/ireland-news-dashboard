@@ -1,171 +1,192 @@
 :host {
   display: block;
-  position: relative;
 }
 
-.picker-btn {
-  --md-outlined-button-container-shape: 12px;
+* {
+  box-sizing: border-box;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.calendar {
+  min-height: 100vh;
+  background: var(--sky);
+  display: flex;
+  flex-direction: column;
+}
+
+.cal-head {
   width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 20px 20px 24px;
 }
 
-.popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  width: 320px;
-  background: var(--md-sys-color-surface-container-lowest);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 20px;
-  padding: 12px 14px 8px;
-  z-index: 40;
-  --md-elevation-level: 3;
+.cal-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  font-weight: 700;
 }
 
-.cal-header {
+.cal-head h1 {
+  margin: 20px 0 0;
+  font-size: 34px;
+  line-height: 1.25;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.sheet {
+  flex: 1;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 20px 20px 24px;
+  background: var(--paper);
+  border-radius: 32px 32px 0 0;
+}
+
+.month-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
 }
 
-.cal-month-label {
-  font-size: 0.94rem;
-  font-weight: 600;
-  color: var(--md-sys-color-on-surface);
+.month-row h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
 }
 
-.cal-weekdays {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  text-align: center;
-  font-size: 0.72rem;
-  font-weight: 500;
-  color: var(--md-sys-color-on-surface-variant);
-  margin-bottom: 4px;
-}
-
-.cal-days {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
-}
-
-.cal-day-spacer {
-  height: 38px;
-}
-
-.cal-day {
-  position: relative;
-  height: 38px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--md-sys-color-on-surface);
-  font-family: inherit;
-  font-size: 0.82rem;
-  font-weight: 500;
+.steps {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  gap: 4px;
 }
 
-.cal-day:disabled {
-  color: var(--md-sys-color-outline-variant);
+.steps button {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: var(--sky-light);
+  border-radius: 24px 8px 8px 24px;
+}
+
+.steps button:last-child {
+  border-radius: 8px 24px 24px 8px;
+}
+
+.week,
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.week {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.days {
+  gap: 6px 4px;
+  margin-top: 10px;
+}
+
+.days button {
+  height: 64px;
+  padding: 8px 0 0;
+  border: 0;
+  border-radius: 24px 24px 0 0;
+  background: var(--sky);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.days button:disabled {
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
   cursor: default;
 }
 
-.cal-day.has-edition:not(.selected):hover {
-  background: var(--md-sys-color-surface-container-high);
-}
-
-.cal-day.today:not(.selected) {
-  border-color: var(--md-sys-color-primary);
-  color: var(--md-sys-color-primary);
-}
-
-.cal-day.selected {
-  background: var(--md-sys-color-primary);
-  color: var(--md-sys-color-on-primary);
-}
-
-.cal-day-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--md-sys-color-primary);
-  margin-top: 1px;
-}
-
-.cal-day.selected .cal-day-dot {
-  background: var(--md-sys-color-on-primary);
+.days button[aria-pressed="true"] {
+  background: var(--door-event);
+  color: #ffffff;
 }
 
 .cal-status {
-  margin: 8px 0 0;
-  text-align: center;
-  font-size: 0.76rem;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.cal-slots {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
-}
-
-.cal-slots-title {
-  display: block;
-  font-size: 0.74rem;
-  font-weight: 500;
-  color: var(--md-sys-color-on-surface-variant);
-  margin-bottom: 8px;
-}
-
-.cal-slots-row {
+  margin: 24px 0 0;
+  font-size: 15px;
+  color: var(--ink-soft);
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-}
-
-.cal-slot-btn {
-  border: 1px solid var(--md-sys-color-outline-variant);
-  background: var(--md-sys-color-surface-container-low);
-  color: var(--md-sys-color-on-surface);
-  border-radius: 8px;
-  padding: 5px 12px;
-  font-family: inherit;
-  font-size: 0.8rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.cal-slot-btn:hover {
-  border-color: var(--md-sys-color-primary);
-}
-
-.cal-slot-btn.active {
-  background: var(--md-sys-color-primary-container);
-  border-color: var(--md-sys-color-primary);
-  color: var(--md-sys-color-on-primary-container);
-}
-
-.cal-footer {
-  margin-top: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
-  display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 12px;
 }
 
-@media (max-width: 640px) {
-  .popover {
-    left: 0;
-    right: 0;
-    width: auto;
-  }
+.cal-status.error {
+  color: var(--md-sys-color-error);
+}
+
+.retry-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1.5px solid var(--ink);
+  border-radius: 22px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.slots-title {
+  margin: 32px 0 12px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.slots {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.slots button {
+  height: 56px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.slots button:first-child {
+  border-top-left-radius: 28px;
+  border-bottom-left-radius: 28px;
+}
+
+.slots button:last-child {
+  border-top-right-radius: 28px;
+  border-bottom-right-radius: 28px;
 }

@@ -17,6 +17,21 @@ export interface CalendarCell {
   inCurrentMonth: boolean;
 }
 
+const dublinDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Dublin",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function formatDublinDateKey(date: Date): string {
+  const parts = dublinDateFormatter.formatToParts(date);
+  const y = parts.find((p) => p.type === "year")?.value ?? "";
+  const m = parts.find((p) => p.type === "month")?.value ?? "";
+  const d = parts.find((p) => p.type === "day")?.value ?? "";
+  return `${y}-${m}-${d}`;
+}
+
 export function extractEditionDate(ed: DatedEdition): string | null {
   const match = DATE_PREFIX_RE.exec(ed.editionId);
   if (match?.[1]) {
@@ -25,10 +40,7 @@ export function extractEditionDate(ed: DatedEdition): string | null {
   if (ed.createdAt) {
     const parsed = new Date(ed.createdAt);
     if (!Number.isNaN(parsed.getTime())) {
-      const y = parsed.getFullYear();
-      const m = String(parsed.getMonth() + 1).padStart(2, "0");
-      const d = String(parsed.getDate()).padStart(2, "0");
-      return `${y}-${m}-${d}`;
+      return formatDublinDateKey(parsed);
     }
   }
   return null;
@@ -86,8 +98,11 @@ export function toMonthKey(year: number, month: number): string {
   return `${year}-${String(month + 1).padStart(2, "0")}`;
 }
 
-/** Returns true for the current and previous month in Europe/Dublin, where new editions may arrive. */
-export function isRecentMonth(monthKey: string, now = new Date()): boolean {
+/** Returns the current year and zero-based month in Europe/Dublin. */
+export function getDublinYearMonth(now = new Date()): {
+  year: number;
+  month: number;
+} {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Dublin",
     year: "numeric",
@@ -95,25 +110,27 @@ export function isRecentMonth(monthKey: string, now = new Date()): boolean {
   }).formatToParts(now);
   const year = Number(parts.find((p) => p.type === "year")?.value);
   const month = Number(parts.find((p) => p.type === "month")?.value) - 1;
+  return { year, month };
+}
+
+/** Returns true for the current and previous month in Europe/Dublin, where new editions may arrive. */
+export function isRecentMonth(monthKey: string, now = new Date()): boolean {
+  const { year, month } = getDublinYearMonth(now);
   const prev =
     month === 0 ? toMonthKey(year - 1, 11) : toMonthKey(year, month - 1);
   return monthKey === toMonthKey(year, month) || monthKey === prev;
 }
 
-export function getTodayDateKey(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+export function getTodayDateKey(now = new Date()): string {
+  return formatDublinDateKey(now);
 }
 
 export function getMonthCalendarCells(
   year: number,
   month: number
 ): CalendarCell[] {
-  const firstDayOfWeek = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDayOfWeek = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const cells: CalendarCell[] = [];
 
   for (let i = 0; i < firstDayOfWeek; i++) {

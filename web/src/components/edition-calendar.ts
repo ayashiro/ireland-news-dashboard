@@ -1,21 +1,15 @@
-import "@material/web/button/outlined-button.js";
-import "@material/web/button/text-button.js";
-import "@material/web/elevation/elevation.js";
-import "@material/web/icon/icon.js";
-import "@material/web/iconbutton/icon-button.js";
-
-import { LitElement, html, nothing, unsafeCSS } from "lit";
+import { LitElement, html, nothing, svg, unsafeCSS } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
   extractEditionDate,
   extractEditionSlotLabel,
+  getDublinYearMonth,
   getMonthCalendarCells,
-  getTodayDateKey,
   groupEditionsByDate,
   parseDateKey,
   toMonthKey,
 } from "../calendar";
-import { ACTIVE_NEWS_ID, ALL_EDITIONS_ID, formatEditionLabel } from "../format";
+import { ACTIVE_NEWS_ID, ALL_EDITIONS_ID } from "../format";
 import type { EditionIndexEntry } from "../types";
 import styles from "./edition-calendar.css?inline";
 
@@ -28,21 +22,45 @@ export interface MonthRequestDetail {
   month: string;
 }
 
+const CHEVRON_LEFT_SVG = svg`
+  <svg
+    aria-hidden="true"
+    width="18"
+    height="18"
+    viewBox="0 0 18 18"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.2"
+  >
+    <path d="M11 3 5 9l6 6" />
+  </svg>
+`;
+
+const CHEVRON_RIGHT_SVG = svg`
+  <svg
+    aria-hidden="true"
+    width="18"
+    height="18"
+    viewBox="0 0 18 18"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.2"
+  >
+    <path d="m7 3 6 6-6 6" />
+  </svg>
+`;
+
 @customElement("edition-calendar")
 export class EditionCalendar extends LitElement {
   /** Loaded entries keyed by month (YYYY-MM). Missing keys have not been fetched yet. */
   @property({ attribute: false })
   months: ReadonlyMap<string, readonly EditionIndexEntry[]> = new Map();
 
-  /** Article counts for editions whose body has been loaded. Unloaded editions omit the count. */
-  @property({ attribute: false })
-  itemCounts: ReadonlyMap<string, number> = new Map();
-
-  /** Currently displayed edition ID, ALL_EDITIONS_ID, or null before initial load completes. */
+  /** Currently displayed edition ID, ACTIVE_NEWS_ID, or ALL_EDITIONS_ID. */
   @property({ type: String })
   selectedEditionId: string | null = null;
 
-  /** Used to choose the initial month when opening the calendar in "show all" mode. */
+  /** Used to choose the initial month when opening from active/all view. */
   @property({ type: String })
   latestEditionId: string | null = null;
 
@@ -50,69 +68,70 @@ export class EditionCalendar extends LitElement {
   @property({ attribute: false })
   failedMonths: ReadonlySet<string> = new Set();
 
-  @state()
-  private open = false;
+  /** Label for the back button returning to the previous view. */
+  @property({ type: String })
+  backLabel = "いま有効なニュース";
 
   @state()
-  private viewYear = new Date().getFullYear();
+  private viewYear = getDublinYearMonth().year;
 
   @state()
-  private viewMonth = new Date().getMonth();
+  private viewMonth = getDublinYearMonth().month;
+
+  @state()
+  private pickedDateKey: string | null = null;
 
   static override styles = unsafeCSS(styles);
 
-  private readonly handleDocumentClick = (event: MouseEvent): void => {
-    if (!this.open) return;
-    if (!event.composedPath().includes(this)) {
-      this.open = false;
-    }
-  };
-
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape" && this.open) {
-      this.open = false;
+    if (event.key === "Escape") {
+      this.emitClose();
     }
   };
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.addEventListener("click", this.handleDocumentClick);
+    this.syncMonthToSelected();
+    this.requestViewMonth();
     document.addEventListener("keydown", this.handleKeyDown);
   }
 
   override disconnectedCallback(): void {
-    document.removeEventListener("click", this.handleDocumentClick);
     document.removeEventListener("keydown", this.handleKeyDown);
     super.disconnectedCallback();
   }
 
-  private countSuffix(editionId: string, status?: string): string {
-    const count =
-      this.itemCounts.get(editionId) ?? (status === "empty" ? 0 : undefined);
-    return count === undefined ? "" : ` (${count})`;
-  }
-
-  private getTriggerLabel(): string {
-    const id = this.selectedEditionId;
-    if (!id) return "エディションなし";
-    if (id === ACTIVE_NEWS_ID) return "現在有効";
-    if (id === ALL_EDITIONS_ID) return "すべて";
-    return `${formatEditionLabel(id)}${this.countSuffix(id)}`;
-  }
-
   private syncMonthToSelected(): void {
-    const id =
-      this.selectedEditionId === ACTIVE_NEWS_ID ||
-      this.selectedEditionId === ALL_EDITIONS_ID
-        ? this.latestEditionId
-        : this.selectedEditionId;
-    if (!id) return;
+    const isSpecific =
+      this.selectedEditionId !== null &&
+      this.selectedEditionId !== ACTIVE_NEWS_ID &&
+      this.selectedEditionId !== ALL_EDITIONS_ID;
+    const id = isSpecific ? this.selectedEditionId : this.latestEditionId;
+    if (!id) {
+      const dublin = getDublinYearMonth();
+      this.viewYear = dublin.year;
+      this.viewMonth = dublin.month;
+      this.pickedDateKey = null;
+      return;
+    }
     const dateKey = extractEditionDate({ editionId: id, createdAt: "" });
     if (!dateKey) return;
     const parsed = parseDateKey(dateKey);
     if (!parsed) return;
     this.viewYear = parsed.year;
     this.viewMonth = parsed.month;
+    if (isSpecific) {
+      this.pickedDateKey = dateKey;
+    }
+  }
+
+  private emitClose(): void {
+    this.dispatchEvent(
+      new CustomEvent("calendar-close", {
+        bubbles: true,
+        composed: true,
+      })
+    );
   }
 
   private emitSelect(editionId: string): void {
@@ -135,14 +154,6 @@ export class EditionCalendar extends LitElement {
     );
   }
 
-  private toggleOpen(): void {
-    this.open = !this.open;
-    if (this.open) {
-      this.syncMonthToSelected();
-      this.requestViewMonth();
-    }
-  }
-
   private prevMonth(): void {
     if (this.viewMonth === 0) {
       this.viewYear -= 1;
@@ -150,6 +161,7 @@ export class EditionCalendar extends LitElement {
     } else {
       this.viewMonth -= 1;
     }
+    this.pickedDateKey = null;
     this.requestViewMonth();
   }
 
@@ -160,201 +172,150 @@ export class EditionCalendar extends LitElement {
     } else {
       this.viewMonth += 1;
     }
+    this.pickedDateKey = null;
     this.requestViewMonth();
   }
 
+  private resolveActiveDateKey(
+    byDate: Map<string, EditionIndexEntry[]>
+  ): string | null {
+    if (this.pickedDateKey && byDate.has(this.pickedDateKey)) {
+      return this.pickedDateKey;
+    }
+    if (byDate.size === 0) {
+      return null;
+    }
+    const sortedKeys = [...byDate.keys()].sort();
+    return sortedKeys[sortedKeys.length - 1] ?? null;
+  }
+
+  private formatSelectedDateHeading(dateKey: string): string {
+    const parsed = parseDateKey(dateKey);
+    if (!parsed) return `${dateKey}のニュース`;
+    return `${parsed.month + 1}月${parsed.day}日のニュース`;
+  }
+
   override render() {
-    const disabled = this.selectedEditionId === null;
     const monthKey = toMonthKey(this.viewYear, this.viewMonth);
     const entries = this.months.get(monthKey);
     const failed = this.failedMonths.has(monthKey);
     const byDate = groupEditionsByDate(entries ?? []);
-    const selectedId =
-      this.selectedEditionId === ACTIVE_NEWS_ID ||
-      this.selectedEditionId === ALL_EDITIONS_ID
-        ? null
-        : this.selectedEditionId;
-    const selectedDateKey = selectedId
-      ? extractEditionDate({ editionId: selectedId, createdAt: "" })
-      : null;
-    const todayKey = getTodayDateKey();
     const cells = getMonthCalendarCells(this.viewYear, this.viewMonth);
-    const dayEditions = selectedDateKey
-      ? (byDate.get(selectedDateKey) ?? [])
-      : [];
+    const activeDateKey = this.resolveActiveDateKey(byDate);
+    const dayEditions = activeDateKey ? (byDate.get(activeDateKey) ?? []) : [];
 
     return html`
-      <md-outlined-button
-        class="picker-btn"
-        type="button"
-        ?disabled=${disabled}
-        aria-haspopup="dialog"
-        aria-expanded=${String(this.open)}
-        @click=${this.toggleOpen}
-      >
-        <md-icon slot="icon">calendar_month</md-icon>
-        ${this.getTriggerLabel()}
-      </md-outlined-button>
+      <div class="calendar">
+        <div class="cal-head">
+          <button type="button" @click=${this.emitClose}>
+            ${CHEVRON_LEFT_SVG}${this.backLabel}
+          </button>
+          <h1>日付で探す</h1>
+        </div>
 
-      ${this.open
-        ? html`
-            <div
-              class="popover"
-              role="dialog"
-              aria-label="エディションカレンダー"
-            >
-              <md-elevation></md-elevation>
-              <div class="cal-header">
-                <md-icon-button
+        <main class="sheet">
+          <div class="month-row">
+            <h2>${this.viewYear}年${this.viewMonth + 1}月</h2>
+            <div class="steps">
+              <button
+                type="button"
+                aria-label="前の月"
+                @click=${this.prevMonth}
+              >
+                ${CHEVRON_LEFT_SVG}
+              </button>
+              <button
+                type="button"
+                aria-label="次の月"
+                @click=${this.nextMonth}
+              >
+                ${CHEVRON_RIGHT_SVG}
+              </button>
+            </div>
+          </div>
+
+          <div class="week" aria-hidden="true">
+            <span>日</span>
+            <span>月</span>
+            <span>火</span>
+            <span>水</span>
+            <span>木</span>
+            <span>金</span>
+            <span>土</span>
+          </div>
+
+          <div class="days">
+            ${cells.map((cell) => {
+              if (!cell.inCurrentMonth) {
+                return html`<span></span>`;
+              }
+              const editionsForDay = byDate.get(cell.dateKey);
+              const hasEditions = Boolean(
+                editionsForDay && editionsForDay.length > 0
+              );
+              const isSelected = cell.dateKey === activeDateKey;
+              return html`
+                <button
                   type="button"
-                  aria-label="前の月"
-                  @click=${this.prevMonth}
+                  data-date=${cell.dateKey}
+                  aria-label=${`${this.viewMonth + 1}月${cell.day}日${hasEditions ? "" : " ニュースなし"}`}
+                  aria-pressed=${String(isSelected)}
+                  ?disabled=${!hasEditions}
+                  @click=${() => {
+                    if (!hasEditions) return;
+                    this.pickedDateKey = cell.dateKey;
+                  }}
                 >
-                  <md-icon>chevron_left</md-icon>
-                </md-icon-button>
-                <span class="cal-month-label">
-                  ${this.viewYear}年 ${this.viewMonth + 1}月
-                </span>
-                <md-icon-button
-                  type="button"
-                  aria-label="次の月"
-                  @click=${this.nextMonth}
-                >
-                  <md-icon>chevron_right</md-icon>
-                </md-icon-button>
-              </div>
+                  ${cell.day}
+                </button>
+              `;
+            })}
+          </div>
 
-              <div class="cal-weekdays" aria-hidden="true">
-                <span>日</span>
-                <span>月</span>
-                <span>火</span>
-                <span>水</span>
-                <span>木</span>
-                <span>金</span>
-                <span>土</span>
-              </div>
-
-              <div class="cal-days">
-                ${cells.map((cell) => {
-                  if (!cell.inCurrentMonth) {
-                    return html`<span class="cal-day-spacer"></span>`;
-                  }
-                  const editionsForDay = byDate.get(cell.dateKey);
-                  const hasEditions = Boolean(
-                    editionsForDay && editionsForDay.length > 0
-                  );
-                  const isSelected = cell.dateKey === selectedDateKey;
-                  const isToday = cell.dateKey === todayKey;
-                  const classes = [
-                    "cal-day",
-                    hasEditions ? "has-edition" : "",
-                    isSelected ? "selected" : "",
-                    isToday ? "today" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ");
-
-                  return html`
-                    <button
-                      type="button"
-                      class=${classes}
-                      ?disabled=${!hasEditions}
-                      aria-label=${cell.dateKey}
-                      @click=${() => {
-                        const latestForDay =
-                          editionsForDay?.[editionsForDay.length - 1];
-                        if (!latestForDay) return;
-                        this.emitSelect(latestForDay.editionId);
-                        if (editionsForDay.length === 1) {
-                          this.open = false;
-                        }
-                      }}
-                    >
-                      <span>${cell.day}</span>
-                      ${hasEditions
-                        ? html`<span
-                            class="cal-day-dot"
-                            aria-hidden="true"
-                          ></span>`
-                        : nothing}
-                    </button>
-                  `;
-                })}
-              </div>
-
-              ${failed
+          ${failed
+            ? html`
+                <p class="cal-status error" role="status">
+                  <span>この月を読み込めませんでした。</span>
+                  <button
+                    type="button"
+                    class="retry-btn"
+                    @click=${this.requestViewMonth}
+                  >
+                    再試行
+                  </button>
+                </p>
+              `
+            : !entries
+              ? html`<p class="cal-status" role="status">読み込み中...</p>`
+              : byDate.size === 0
                 ? html`<p class="cal-status" role="status">
-                    この月を読み込めませんでした。
-                    <button
-                      type="button"
-                      class="cal-slot-btn"
-                      @click=${this.requestViewMonth}
-                    >
-                      再試行
-                    </button>
+                    この月のニュースはありません。
                   </p>`
-                : !entries
-                  ? html`<p class="cal-status" role="status">読み込み中...</p>`
-                  : nothing}
-
-              ${selectedDateKey && dayEditions.length > 0
-                ? html`
-                    <div class="cal-slots">
-                      <span class="cal-slots-title">
-                        ${selectedDateKey} のエディション
-                      </span>
-                      <div class="cal-slots-row">
-                        ${dayEditions.map((ed) => {
-                          const isActive = ed.editionId === selectedId;
-                          return html`
-                            <button
-                              type="button"
-                              class=${`cal-slot-btn${isActive ? " active" : ""}`}
-                              @click=${() => {
-                                this.emitSelect(ed.editionId);
-                                this.open = false;
-                              }}
-                            >
-                              ${extractEditionSlotLabel(ed.editionId)}${this.countSuffix(ed.editionId, ed.status)}
-                            </button>
-                          `;
-                        })}
-                      </div>
-                    </div>
-                  `
                 : nothing}
 
-              <div class="cal-footer">
-                <md-text-button
-                  type="button"
-                  @click=${() => {
-                    this.emitSelect(ACTIVE_NEWS_ID);
-                    this.open = false;
-                  }}
-                >
-                  現在有効
-                </md-text-button>
-                <md-text-button
-                  type="button"
-                  @click=${() => {
-                    this.emitSelect(ALL_EDITIONS_ID);
-                    this.open = false;
-                  }}
-                >
-                  すべて表示
-                </md-text-button>
-                <md-text-button
-                  type="button"
-                  @click=${() => {
-                    this.open = false;
-                  }}
-                >
-                  閉じる
-                </md-text-button>
-              </div>
-            </div>
-          `
-        : nothing}
+          ${activeDateKey && dayEditions.length > 0
+            ? html`
+                <h2 class="slots-title">
+                  ${this.formatSelectedDateHeading(activeDateKey)}
+                </h2>
+                <div class="slots">
+                  ${dayEditions.map(
+                    (ed) => html`
+                      <button
+                        type="button"
+                        @click=${() => {
+                          this.emitSelect(ed.editionId);
+                        }}
+                      >
+                        ${extractEditionSlotLabel(ed.editionId)}
+                      </button>
+                    `
+                  )}
+                </div>
+              `
+            : nothing}
+        </main>
+      </div>
     `;
   }
 }
