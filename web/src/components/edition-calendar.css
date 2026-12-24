@@ -13,64 +13,25 @@ button {
 }
 
 :focus-visible {
-  outline: 3px solid var(--ink);
+  outline: 3px solid var(--link);
   outline-offset: 3px;
 }
 
 .calendar {
-  min-height: 100vh;
-  background: var(--sky);
-  display: flex;
-  flex-direction: column;
-}
-
-.cal-head {
-  width: 100%;
   max-width: 480px;
-  margin: 0 auto;
-  padding: 20px 20px 24px;
-}
-
-.cal-head button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.cal-head h1 {
-  margin: 20px 0 0;
-  font-size: 34px;
-  line-height: 1.25;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
-.sheet {
-  flex: 1;
-  width: 100%;
-  max-width: 480px;
-  margin: 0 auto;
-  padding: 20px 20px 24px;
-  background: var(--paper);
-  border-radius: 32px 32px 0 0;
 }
 
 .month-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-top: 16px;
 }
 
 .month-row h2 {
   margin: 0;
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .steps {
@@ -79,64 +40,61 @@ button {
 }
 
 .steps button {
-  width: 48px;
-  height: 48px;
   display: grid;
   place-items: center;
+  width: 48px;
+  height: 48px;
   border: 0;
-  background: var(--sky-light);
-  border-radius: 24px 8px 8px 24px;
-}
-
-.steps button:last-child {
-  border-radius: 8px 24px 24px 8px;
+  border-radius: 24px;
+  background: none;
+  color: var(--link);
 }
 
 .week,
 .days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
 }
 
 .week {
-  margin-top: 14px;
+  margin-top: 8px;
   text-align: center;
   font-size: 13px;
-  font-weight: 700;
-  color: var(--ink-soft);
+  color: var(--ink-sub);
 }
 
 .days {
-  gap: 6px 4px;
-  margin-top: 10px;
+  margin-top: 6px;
 }
 
 .days button {
-  height: 64px;
-  padding: 8px 0 0;
+  height: 48px;
+  padding: 0;
   border: 0;
-  border-radius: 24px 24px 0 0;
-  background: var(--sky);
+  border-radius: 12px;
+  background: var(--day);
+  color: var(--link);
   font-size: 16px;
   font-weight: 700;
 }
 
 .days button:disabled {
   background: none;
-  color: var(--muted);
+  color: var(--ink-sub);
   font-weight: 400;
   cursor: default;
 }
 
 .days button[aria-pressed="true"] {
-  background: var(--door-event);
+  background: var(--link);
   color: #ffffff;
 }
 
 .cal-status {
   margin: 24px 0 0;
   font-size: 15px;
-  color: var(--ink-soft);
+  color: var(--ink-sub);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -150,43 +108,32 @@ button {
 .retry-btn {
   min-height: 44px;
   padding: 0 18px;
-  border: 1.5px solid var(--ink);
+  border: 1.5px solid var(--link);
   border-radius: 22px;
   background: var(--paper);
-  color: var(--ink);
+  color: var(--link);
   font-size: 14px;
   font-weight: 700;
 }
 
 .slots-title {
-  margin: 32px 0 12px;
+  margin: 28px 0 10px;
   font-size: 18px;
-  font-weight: 800;
-}
-
-.slots {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 4px;
-}
-
-.slots button {
-  height: 56px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--ink);
-  color: #ffffff;
-  font-size: 16px;
   font-weight: 700;
 }
 
-.slots button:first-child {
-  border-top-left-radius: 28px;
-  border-bottom-left-radius: 28px;
+.slots {
+  display: flex;
+  gap: 8px;
 }
 
-.slots button:last-child {
-  border-top-right-radius: 28px;
-  border-bottom-right-radius: 28px;
+.slots button {
+  flex: 1;
+  min-height: 52px;
+  border: 1.5px solid var(--link);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--link);
+  font-size: 16px;
+  font-weight: 700;
 }

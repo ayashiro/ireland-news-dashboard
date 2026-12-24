@@ -1,6 +1,5 @@
 :host {
-  display: flex;
-  flex-direction: column;
+  display: block;
   min-height: 100vh;
   background: var(--paper);
   color: var(--ink);
@@ -17,7 +16,7 @@ button {
 }
 
 :focus-visible {
-  outline: 3px solid var(--ink);
+  outline: 3px solid var(--link);
   outline-offset: 3px;
 }
 
@@ -33,222 +32,139 @@ button {
   --md-linear-progress-active-indicator-height: 3px;
 }
 
-.wrap {
-  width: 100%;
-  max-width: calc(var(--content) + var(--gutter) * 2);
-  margin: 0 auto;
-  padding-inline: var(--gutter);
-}
-
-/* ヘッダー */
-.top {
-  background: var(--sky);
-}
-
-.top.no-terrace {
-  padding-bottom: 36px;
-}
-
-.bar {
+/* 骨組み。幅が足りなくなると、ヘッダーの下に本文が回り込む */
+.page {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 24px;
-  padding-top: 20px;
+  gap: 24px 72px;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px clamp(16px, 4vw, 48px) 64px;
+}
+
+.side {
+  flex: 1 1 220px;
+}
+
+.main {
+  flex: 999 1 560px;
+  min-width: 0;
+  max-width: 760px;
+}
+
+@media (max-width: 620px) {
+  .main {
+    flex-basis: 100%;
+  }
 }
 
 .brand {
-  font-size: 17px;
-  font-weight: 800;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.updated {
+  margin-top: 2px;
+  font-size: 14px;
+  color: var(--ink-sub);
 }
 
 .views {
   display: flex;
-  gap: 4px;
-  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-top: 12px;
 }
 
 .views button {
-  height: 44px;
-  padding: 0 18px;
+  min-height: 44px;
+  padding: 0;
   border: 0;
-  border-radius: 8px;
-  background: var(--paper);
-  font-size: 14px;
+  background: none;
+  font-size: 15px;
+}
+
+.views button[aria-current="page"] {
+  color: var(--link);
   font-weight: 700;
-  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 8px;
 }
 
-.views button:first-child {
-  border-radius: 22px 8px 8px 22px;
+/* 先に確認したいこと */
+.notice {
+  margin-bottom: 40px;
+  padding: 20px clamp(18px, 3vw, 28px) 24px;
+  border-radius: 16px;
+  background: var(--notice);
 }
 
-.views button:last-child {
-  border-radius: 8px 22px 22px 8px;
-}
-
-.views button[aria-pressed="true"] {
-  border-radius: 22px;
-  background: var(--ink);
-  color: #ffffff;
-}
-
-h1 {
-  margin: 52px 0 0;
-  font-size: clamp(34px, 5vw, 60px);
-  line-height: 1.25;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
-.intro {
-  margin: 10px 0 0;
-  font-size: 16px;
-}
-
-/* メイン */
-.main {
-  flex: 1;
-  padding-block: 32px 72px;
-}
-
-/* 絞り込みチップ */
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.chips button {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 44px;
-  padding: 0 16px 0 14px;
-  border: 1.5px solid var(--outline);
-  border-radius: 8px;
-  background: var(--paper);
-  font-size: 14px;
-  font-weight: 700;
-  transition: border-radius 0.2s;
-}
-
-.chips button[aria-pressed="true"] {
-  border-color: var(--ink);
-  border-radius: 22px;
-  background: var(--sky);
-}
-
-.mini {
-  flex: none;
-  width: 14px;
-  height: 19px;
-  border-radius: 7px 7px 0 0;
-  background: var(--door);
-}
-
-.weather_warning {
-  --door: var(--door-weather);
-}
-
-.transport {
-  --door: var(--door-transport);
-}
-
-.living {
-  --door: var(--door-living);
-}
-
-.visa {
-  --door: var(--door-visa);
-}
-
-.event {
-  --door: var(--door-event);
-}
-
-.other {
-  --door: var(--door-other);
-}
-
-/* 一覧グループ */
-.group {
-  margin-top: 56px;
-}
-
-.group:first-child {
-  margin-top: 12px;
-}
-
-.group h2 {
-  margin: 0;
-  padding-bottom: 12px;
-  border-bottom: 3px solid var(--ink);
-  font-size: 26px;
-  font-weight: 800;
-  line-height: 1.3;
-}
-
-.single-edition {
-  margin-top: 12px;
-  border-top: 3px solid var(--ink);
-}
-
-/* 空状態・エラー */
-.status-banner {
-  margin-top: 16px;
-  padding: 20px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  font-size: 16px;
-  color: var(--ink-soft);
-}
-
-.status-banner.error {
-  padding: 20px 24px;
-  border: 0;
-  border-radius: 20px;
-  background: var(--md-sys-color-error-container);
-  color: var(--md-sys-color-on-error-container);
-  font-weight: 700;
-}
-
-.empty-state {
-  margin-top: 24px;
-  padding: 24px 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 20px;
-}
-
-.empty-state p {
+.notice > h2,
+.section-title {
   margin: 0;
   font-size: 18px;
   font-weight: 700;
 }
 
-.primary-btn {
-  height: 48px;
-  padding: 0 24px;
-  border: 0;
+.section-title {
+  margin-bottom: 4px;
+}
+
+/* すべて、1回分 */
+.view-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.edition {
+  margin-top: 32px;
+}
+
+.edition:first-of-type {
+  margin-top: 20px;
+}
+
+.edition > h2 {
+  margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.list {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.outline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 28px;
+  border: 1.5px solid var(--link);
   border-radius: 24px;
-  background: var(--ink);
-  color: #ffffff;
+  background: var(--paper);
+  color: var(--link);
   font-size: 15px;
   font-weight: 700;
 }
 
 /* すべて表示のフッター（もっと見る） */
 .feed-footer {
-  margin-top: 40px;
+  margin-top: 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
   font-size: 15px;
-  color: var(--ink-soft);
+  color: var(--ink-sub);
 }
 
 .feed-footer p {
@@ -260,24 +176,48 @@ h1 {
   font-weight: 700;
 }
 
-/* フッター */
-.foot {
-  background: var(--sky);
-  font-size: 14px;
+.more-btn {
+  --md-outlined-button-outline-color: var(--link);
+  --md-outlined-button-outline-width: 1.5px;
+  --md-outlined-button-label-text-color: var(--link);
+  --md-outlined-button-label-text-size: 15px;
+  --md-outlined-button-label-text-weight: 700;
+  --md-outlined-button-container-height: 48px;
+  --md-outlined-button-container-shape: 24px;
+  --md-outlined-button-leading-space: 28px;
+  --md-outlined-button-trailing-space: 28px;
 }
 
-.foot .wrap {
-  padding-block: 24px;
+/* 空状態・エラー */
+.status-banner {
+  margin-top: 16px;
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+  color: var(--ink-sub);
 }
 
-@media (max-width: 420px) {
-  .views button {
-    padding: 0 14px;
-  }
+.status-banner.error {
+  padding: 20px 24px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+  font-weight: 700;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .chips button {
-    transition: none;
-  }
+.empty-state {
+  margin-top: 16px;
+  padding: 20px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.empty-state p {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
 }
