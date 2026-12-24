@@ -2,24 +2,25 @@ import { LitElement, html, nothing, svg, unsafeCSS } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import {
   CATEGORY_LABELS,
+  formatDeadline,
   isSafeHttpUrl,
   normalizeCategory,
-  resolveDeadline,
 } from "../format";
 import type { DisplayNewsItem } from "../types";
 import styles from "./news-card.css?inline";
 
-const EXTERNAL_ICON_SVG = svg`
+const ARROW_SVG = svg`
   <svg
+    class="arrow"
     aria-hidden="true"
-    width="16"
-    height="16"
-    viewBox="0 0 16 16"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    stroke-width="2"
+    stroke-width="2.2"
   >
-    <path d="M6 3H3v10h10v-3M9 2h5v5M14 2 7.5 8.5" />
+    <path d="m6 9 6 6 6-6" />
   </svg>
 `;
 
@@ -31,21 +32,13 @@ export class NewsCard extends LitElement {
   @property({ attribute: false })
   now: Date = new Date();
 
+  /** When true, renders expanded inside the yellow "先に確認したいこと" box without category. */
+  @property({ type: Boolean })
+  featured = false;
+
   static override styles = unsafeCSS(styles);
 
-  override render() {
-    const item = this.item;
-    if (!item) {
-      return nothing;
-    }
-
-    const catKey = normalizeCategory(item.category);
-    const isWarn = catKey === "weather_warning";
-    const deadline = resolveDeadline(
-      item.validUntil,
-      item.validityBasis,
-      this.now
-    );
+  private renderSourceLink(item: DisplayNewsItem) {
     const hasVerifiedLink =
       Boolean(item.url) && item.urlVerified === true && isSafeHttpUrl(item.url);
     const sourceName = item.source?.trim() || "";
@@ -53,48 +46,77 @@ export class NewsCard extends LitElement {
       ? `${sourceName}の記事を読む`
       : "記事を読む";
 
+    if (hasVerifiedLink) {
+      return html`
+        <a
+          class="source"
+          href=${item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          ${linkLabel}
+        </a>
+      `;
+    }
+
     return html`
-      <article class=${`item${isWarn ? " warning" : ""}`}>
-        ${deadline
-          ? html`
-              <div class="until">
-                <strong>${deadline.when}</strong>
-                <span>${deadline.sub}</span>
-              </div>
-            `
-          : nothing}
+      <span class="source no-link">
+        ${sourceName ? html`<span>${sourceName}</span>` : nothing}
+        <span>リンクなし</span>
+      </span>
+    `;
+  }
 
-        <div class="story">
-          <div class="cat">
-            <span class=${`mini ${catKey}`} aria-hidden="true"></span>
-            <span>${CATEGORY_LABELS[catKey]}</span>
+  override render() {
+    const item = this.item;
+    if (!item) {
+      return nothing;
+    }
+
+    const headline = item.headline || "(無題)";
+    const deadlineText = formatDeadline(
+      item.validUntil,
+      item.validityBasis,
+      this.now
+    );
+
+    if (this.featured) {
+      const lead = item.lead ?? "";
+      const detail = item.detail ?? "";
+      const hasCopy = Boolean(lead || detail);
+
+      return html`
+        <article class="featured">
+          <h3>${headline}</h3>
+          ${hasCopy ? html`<p>${lead}${detail}</p>` : nothing}
+          <div class="meta">
+            ${deadlineText ? html`<span>${deadlineText}</span>` : nothing}
+            ${this.renderSourceLink(item)}
           </div>
-          <h3>${item.headline || "(無題)"}</h3>
-          ${item.lead ? html`<p class="lead">${item.lead}</p>` : nothing}
-        </div>
+        </article>
+      `;
+    }
 
-        <div class="more">
+    const catKey = normalizeCategory(item.category);
+
+    return html`
+      <details class="row">
+        <summary>
+          <div class="text">
+            <h3>${headline}</h3>
+            ${item.lead ? html`<p class="lead">${item.lead}</p>` : nothing}
+            <div class="meta">
+              <span>${CATEGORY_LABELS[catKey]}</span>
+              ${deadlineText ? html`<span>${deadlineText}</span>` : nothing}
+            </div>
+          </div>
+          ${ARROW_SVG}
+        </summary>
+        <div class="body">
           ${item.detail ? html`<p class="detail">${item.detail}</p>` : nothing}
-          ${hasVerifiedLink
-            ? html`
-                <a
-                  class="source"
-                  href=${item.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <span>${linkLabel}</span>
-                  ${EXTERNAL_ICON_SVG}
-                </a>
-              `
-            : html`
-                <p class="source no-link">
-                  ${sourceName ? html`<span>${sourceName}</span>` : nothing}
-                  <span class="no-link-label">リンクなし</span>
-                </p>
-              `}
+          ${this.renderSourceLink(item)}
         </div>
-      </article>
+      </details>
     `;
   }
 }

@@ -3,8 +3,7 @@
 }
 
 .tokens {
-  margin: 10px 0 0;
+  margin: 4px 0 0;
   font-size: 14px;
-  line-height: 1.5;
-  color: var(--ink-soft);
+  color: var(--ink-sub);
 }

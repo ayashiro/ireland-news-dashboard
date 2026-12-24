@@ -1,49 +1,28 @@
 :root {
-  /* 基本色 */
-  --ink: #14234b;
-  --ink-soft: #34436b;
-  --sky: #d5e3ee;
-  --sky-light: #e9f0f6;
+  --ink: #1c1c1e; /* 文字 */
+  --ink-sub: #55565c; /* 分野、期限、更新時期 */
+  --link: #0a4fb3; /* リンク、選択中、開閉の矢印 */
+  --link-on-notice: #0a3f8f; /* 黄色い枠の中のリンク */
+  --notice: #ffe8a3; /* 先に確認したいこと */
   --paper: #ffffff;
-  --line: #c3cedb;
-  --outline: #7c8aa5;
-  --muted: #66728f;
-
-  /* 分野の色（ドアの色） */
-  --door-weather: #ffc629;
-  --on-door-weather: #14234b;
-  --door-transport: #1d4e9e;
-  --on-door-transport: #ffffff;
-  --door-living: #17614a;
-  --on-door-living: #ffffff;
-  --door-visa: #5e2750;
-  --on-door-visa: #ffffff;
-  --door-event: #c8293f;
-  --on-door-event: #ffffff;
-  --door-other: #c3ccd6;
-  --on-door-other: #14234b;
+  --line: #c9cacf;
+  --day: #e3ecf9; /* カレンダーでニュースがある日 */
 
   /* Material Web のトークンへの割り当て */
-  --md-sys-color-primary: var(--ink);
+  --md-sys-color-primary: var(--link);
   --md-sys-color-on-primary: #ffffff;
   --md-sys-color-surface: var(--paper);
   --md-sys-color-on-surface: var(--ink);
-  --md-sys-color-on-surface-variant: var(--ink-soft);
-  --md-sys-color-secondary-container: var(--sky);
-  --md-sys-color-on-secondary-container: var(--ink);
-  --md-sys-color-outline: var(--outline);
+  --md-sys-color-on-surface-variant: var(--ink-sub);
+  --md-sys-color-outline: var(--ink-sub);
   --md-sys-color-outline-variant: var(--line);
   --md-sys-color-error: #ba1a1a;
   --md-sys-color-error-container: #ffdad6;
   --md-sys-color-on-error-container: #410002;
 
   /* Typography */
-  --md-ref-typeface-brand: "LINE Seed JP", "Hiragino Sans", sans-serif;
-  --md-ref-typeface-plain: "LINE Seed JP", "Hiragino Sans", sans-serif;
-
-  /* Layout */
-  --gutter: clamp(20px, 5vw, 64px);
-  --content: 1232px;
+  --md-ref-typeface-brand: "BIZ UDPGothic", "Hiragino Sans", sans-serif;
+  --md-ref-typeface-plain: "BIZ UDPGothic", "Hiragino Sans", sans-serif;
 }
 
 * {
@@ -54,7 +33,7 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font-family: "LINE Seed JP", "Hiragino Sans", sans-serif;
+  font-family: "BIZ UDPGothic", "Hiragino Sans", sans-serif;
   line-height: 1.7;
   -webkit-font-smoothing: antialiased;
 }

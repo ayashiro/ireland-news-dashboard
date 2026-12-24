@@ -1,16 +1,7 @@
-import type { NewsCategory, NewsItem, PriorityLevel } from "./types";
+import type { NewsCategory, PriorityLevel } from "./types";
 
 export const ACTIVE_NEWS_ID = "__active__";
 export const ALL_EDITIONS_ID = "__all__";
-
-export const CATEGORY_ORDER: readonly NewsCategory[] = [
-  "weather_warning",
-  "transport",
-  "living",
-  "visa",
-  "event",
-  "other",
-];
 
 export const CATEGORY_LABELS: Record<NewsCategory, string> = {
   weather_warning: "気象警報",
@@ -21,42 +12,10 @@ export const CATEGORY_LABELS: Record<NewsCategory, string> = {
   other: "その他",
 };
 
-export const PRIORITY_LABELS: Record<PriorityLevel, string> = {
-  1: "P1 最重要",
-  2: "P2 重要",
-  3: "P3 注目",
-  4: "P4 話題",
-};
-
-export type DeadlineGroup = "今日まで" | "今週まで" | "今月まで" | "来月以降";
-
-export const DEADLINE_GROUPS: readonly DeadlineGroup[] = [
-  "今日まで",
-  "今週まで",
-  "今月まで",
-  "来月以降",
-];
-
 export interface DublinDateParts {
   year: number;
   month: number;
   day: number;
-}
-
-export interface ResolvedDeadline {
-  year: number;
-  month: number;
-  day: number;
-  weekday: string;
-  hasTime: boolean;
-  timeLabel: string;
-  isToday: boolean;
-  group: DeadlineGroup;
-  doorMonth: string;
-  doorDay: string;
-  when: string;
-  sub: string;
-  ariaLabel: string;
 }
 
 const WEEKDAYS_JA = ["日", "月", "火", "水", "木", "金", "土"] as const;
@@ -169,56 +128,19 @@ function getWeekdayJa(year: number, month: number, day: number): string {
 }
 
 /**
- * Classifies an effective last-valid Dublin date into a deadline group
- * using top-to-bottom precedence: 今日まで -> 今週まで -> 今月まで -> 来月以降.
+ * Formats an item's deadline in Europe/Dublin time.
+ * Midnight (00:00:00) represents the start of the day after the last valid day,
+ * so the previous calendar day is used without a time. Passed deadlines always
+ * show their calendar date and never "今日".
  */
-export function classifyDeadlineGroup(
-  effectiveDate: DublinDateParts,
-  now = new Date()
-): DeadlineGroup {
-  const today = getDublinToday(now);
-  const todaySerial = dateSerial(today.year, today.month, today.day);
-  const effSerial = dateSerial(
-    effectiveDate.year,
-    effectiveDate.month,
-    effectiveDate.day
-  );
-
-  if (effSerial <= todaySerial) {
-    return "今日まで";
-  }
-
-  const todayDow = getWeekdayIndex(today.year, today.month, today.day);
-  const daysUntilSunday = (7 - todayDow) % 7;
-  const endOfWeekSerial = todaySerial + daysUntilSunday;
-  if (effSerial <= endOfWeekSerial) {
-    return "今週まで";
-  }
-
-  // Day 0 of (today.month) in 0-based UTC Date gives the last day of today's month.
-  const endOfMonthSerial = Math.floor(
-    Date.UTC(today.year, today.month, 0) / MS_PER_DAY
-  );
-  if (effSerial <= endOfMonthSerial) {
-    return "今月まで";
-  }
-
-  return "来月以降";
-}
-
-/**
- * Resolves validUntil and validityBasis into unified Europe/Dublin deadline metadata
- * shared by the door terrace, list rows, and deadline grouping.
- * Returns null when validUntil is missing or invalid.
- */
-export function resolveDeadline(
+export function formatDeadline(
   validUntil?: string,
   validityBasis?: string,
   now = new Date()
-): ResolvedDeadline | null {
-  if (!validUntil) return null;
+): string {
+  if (!validUntil) return "";
   const date = new Date(validUntil);
-  if (Number.isNaN(date.getTime())) return null;
+  if (Number.isNaN(date.getTime())) return "";
 
   const p = getDublinParts(date);
   const isMidnight = p.hour === 0 && p.minute === 0 && p.second === 0;
@@ -240,124 +162,30 @@ export function resolveDeadline(
   }
 
   const today = getDublinToday(now);
+  const isPassed = date.getTime() < now.getTime();
   const isToday =
+    !isPassed &&
     effective.year === today.year &&
     effective.month === today.month &&
     effective.day === today.day;
-  const weekday = getWeekdayJa(effective.year, effective.month, effective.day);
-  const suffix = validityBasis === "stated" ? "まで" : "ごろまで（目安）";
-  const group = classifyDeadlineGroup(effective, now);
+  const isStated = validityBasis === "stated";
 
-  let when: string;
-  let sub: string;
-  if (isToday && hasTime) {
-    when = timeLabel;
-    sub = `今日${suffix}`;
-  } else if (hasTime) {
-    when = `${effective.month}月${effective.day}日`;
-    sub = `${weekday}曜 ${timeLabel}${suffix}`;
-  } else {
-    when = `${effective.month}月${effective.day}日`;
-    sub = `${weekday}曜${suffix}`;
-  }
-
-  return {
-    year: effective.year,
-    month: effective.month,
-    day: effective.day,
-    weekday,
-    hasTime,
-    timeLabel,
-    isToday,
-    group,
-    doorMonth: `${effective.month}月`,
-    doorDay: String(effective.day),
-    when,
-    sub,
-    ariaLabel: `${when} ${sub}`,
-  };
-}
-
-/**
- * Formats an item's validUntil timestamp in Dublin time.
- * Midnight (00:00:00) represents the start of the day after the last valid day,
- * so the previous calendar day is shown without a time. Non-midnight timestamps
- * include HH:MM. Returns "" when validUntil is missing or invalid.
- */
-export function formatValidUntil(
-  validUntil?: string,
-  validityBasis?: string
-): string {
-  if (!validUntil) return "";
-  const date = new Date(validUntil);
-  if (Number.isNaN(date.getTime())) return "";
-
-  const p = getDublinParts(date);
-  let dateLabel: string;
-  if (p.hour === 0 && p.minute === 0 && p.second === 0) {
-    // 12 hours before Dublin midnight is always noon of the previous Dublin date,
-    // even across 23-hour spring-forward or 25-hour fall-back DST days.
-    const prev = getDublinParts(new Date(date.getTime() - 12 * 60 * 60 * 1000));
-    dateLabel = `${prev.month}月${prev.day}日`;
-  } else {
-    const hh = String(p.hour).padStart(2, "0");
-    const mm = String(p.minute).padStart(2, "0");
-    dateLabel = `${p.month}月${p.day}日 ${hh}:${mm}`;
-  }
-
-  return validityBasis === "stated"
-    ? `${dateLabel}まで`
-    : `${dateLabel}ごろまで（目安）`;
-}
-
-/**
- * Returns a new array sorted by earliest validUntil, then lowest priority number.
- * Never mutates the input array.
- */
-export function sortActiveNews<
-  T extends Pick<NewsItem, "validUntil" | "priority">,
->(items: readonly T[]): T[] {
-  return [...items].sort((a, b) => {
-    const ta = a.validUntil ? Date.parse(a.validUntil) : Number.NaN;
-    const tb = b.validUntil ? Date.parse(b.validUntil) : Number.NaN;
-    const validA = Number.isNaN(ta) ? Number.POSITIVE_INFINITY : ta;
-    const validB = Number.isNaN(tb) ? Number.POSITIVE_INFINITY : tb;
-    if (validA !== validB) {
-      return validA - validB;
+  if (isToday) {
+    if (hasTime) {
+      return isStated
+        ? `今日 ${timeLabel}まで`
+        : `今日 ${timeLabel}ごろまで（目安）`;
     }
-    return normalizePriority(a.priority) - normalizePriority(b.priority);
-  });
-}
+    return isStated ? "今日まで" : "今日いっぱい（目安）";
+  }
 
-export interface DeadlineGroupBucket<T> {
-  group: DeadlineGroup;
-  items: T[];
-}
-
-/**
- * Groups items into non-empty deadline sections in canonical order.
- */
-export function groupActiveNews<T extends Pick<NewsItem, "validUntil">>(
-  items: readonly T[],
-  now = new Date()
-): DeadlineGroupBucket<T>[] {
-  const buckets = new Map<DeadlineGroup, T[]>();
-  for (const g of DEADLINE_GROUPS) {
-    buckets.set(g, []);
+  const dateLabel = `${effective.month}月${effective.day}日`;
+  if (hasTime) {
+    return isStated
+      ? `${dateLabel} ${timeLabel}まで`
+      : `${dateLabel} ${timeLabel}ごろまで（目安）`;
   }
-  for (const item of items) {
-    const resolved = resolveDeadline(item.validUntil, undefined, now);
-    const group: DeadlineGroup = resolved ? resolved.group : "来月以降";
-    buckets.get(group)?.push(item);
-  }
-  const result: DeadlineGroupBucket<T>[] = [];
-  for (const g of DEADLINE_GROUPS) {
-    const list = buckets.get(g);
-    if (list && list.length > 0) {
-      result.push({ group: g, items: list });
-    }
-  }
-  return result;
+  return isStated ? `${dateLabel}まで` : `${dateLabel}ごろまで（目安）`;
 }
 
 function parseEditionId(
@@ -421,8 +249,8 @@ export function formatEditionHeading(
 }
 
 /**
- * Formats the update description from the newest displayed editionId
- * (e.g. "12月23日（水）、ダブリン時間の朝に更新。").
+ * Formats the update description from the newest active editionId
+ * (e.g. "12月23日（水）の朝に更新").
  */
 export function formatEditionUpdatedText(editionId: string): string {
   const parsed = parseEditionId(editionId);
@@ -430,9 +258,9 @@ export function formatEditionUpdatedText(editionId: string): string {
   const weekday = getWeekdayJa(parsed.year, parsed.month, parsed.day);
   const slotLabel = EDITION_SLOT_JA[parsed.slot];
   if (slotLabel) {
-    return `${parsed.month}月${parsed.day}日（${weekday}）、ダブリン時間の${slotLabel}に更新。`;
+    return `${parsed.month}月${parsed.day}日（${weekday}）の${slotLabel}に更新`;
   }
-  return `${parsed.month}月${parsed.day}日（${weekday}）、ダブリン時間で更新。`;
+  return `${parsed.month}月${parsed.day}日（${weekday}）に更新`;
 }
 
 /**
