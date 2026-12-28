@@ -317,3 +317,61 @@ func TestClientListActiveAndValidityDecoding(t *testing.T) {
 		t.Errorf("unexpected filter: %+v", ff)
 	}
 }
+
+func TestDecodeKeyDate(t *testing.T) {
+	str := func(s string) value { return value{StringValue: &s} }
+	edition := func(keyDate value) map[string]value {
+		item := value{MapValue: &mapValue{Fields: map[string]value{"keyDate": keyDate}}}
+		return map[string]value{"items": {ArrayValue: &arrayValue{Values: []value{item}}}}
+	}
+
+	ed, err := decodeEdition(edition(value{MapValue: &mapValue{Fields: map[string]value{
+		"kind": str("closure"), "start": str("2026-12-25"), "end": str("2026-12-29"),
+	}}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := KeyDate{Kind: "closure", Start: "2026-12-25", End: "2026-12-29"}
+	if got := ed.Items[0].KeyDate; got == nil || *got != want {
+		t.Errorf("key date = %+v, want %+v", got, want)
+	}
+
+	null := "NULL_VALUE"
+	ed, err = decodeEdition(edition(value{NullValue: &null}))
+	if err != nil || ed.Items[0].KeyDate != nil {
+		t.Errorf("null key date = %+v, %v", ed.Items[0].KeyDate, err)
+	}
+	if _, err := decodeEdition(edition(str("2026-12-29"))); err == nil {
+		t.Error("want an error for a keyDate that is not a map")
+	}
+}
+
+func TestDecodeFollowUpsAndRetired(t *testing.T) {
+	str := func(s string) value { return value{StringValue: &s} }
+	arr := func(vs ...value) value { return value{ArrayValue: &arrayValue{Values: vs}} }
+	obj := func(f map[string]value) value { return value{MapValue: &mapValue{Fields: f}} }
+	until := "2027-01-02T00:00:00Z"
+	fields := func(followUp value) map[string]value {
+		return map[string]value{
+			"retired": arr(str("2026-12-26-am/a")),
+			"items":   arr(obj(map[string]value{"followUps": arr(followUp)})),
+		}
+	}
+	ed, err := decodeEdition(fields(obj(map[string]value{
+		"headline": str("h"), "validUntil": {TimestampValue: &until},
+		"keyDate": obj(map[string]value{"kind": str("disruption"), "end": str("2027-01-01")}),
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ed.Retired) != 1 || ed.Retired[0] != "2026-12-26-am/a" {
+		t.Errorf("retired = %v", ed.Retired)
+	}
+	fu := ed.Items[0].FollowUps
+	if len(fu) != 1 || fu[0].Headline != "h" || fu[0].KeyDate.End != "2027-01-01" || fu[0].ValidUntil.Year() != 2027 {
+		t.Errorf("follow-ups = %+v", fu)
+	}
+	if _, err := decodeEdition(fields(str("x"))); err == nil {
+		t.Error("want an error for a follow-up that is not a map")
+	}
+}

@@ -44,6 +44,12 @@
   font-size: 14px;
 }
 
+/* 日付の意味（締切、休業など）と日付 */
+.key-date-label {
+  margin-right: 4px;
+  font-weight: 700;
+}
+
 /* 一覧の行 */
 .row {
   border-bottom: 1px solid var(--line);

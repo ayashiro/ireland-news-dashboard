@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   findNewestEditionId,
   formatDateTime,
-  formatDeadline,
   formatEditionHeading,
   formatEditionLabel,
   formatEditionUpdatedText,
+  formatKeyDate,
   isSafeHttpUrl,
   normalizeCategory,
   normalizePriority,
@@ -72,118 +72,66 @@ describe("formatDateTime", () => {
   });
 });
 
-describe("formatDeadline", () => {
-  const now = new Date("2026-12-23T09:00:00Z"); // Wed Dec 23 Dublin (GMT)
+describe("formatKeyDate", () => {
+  const now = new Date("2026-12-27T09:00:00Z");
 
-  it("returns empty string when validUntil is missing or invalid", () => {
-    expect(formatDeadline(undefined, "stated", now)).toBe("");
-    expect(formatDeadline("", "estimated", now)).toBe("");
-    expect(formatDeadline("not-a-date", "stated", now)).toBe("");
+  it.each([
+    ["closure", "2026-12-25", "2026-12-29", "休業", "12月25日〜29日"],
+    ["event", "2026-12-27", "2027-01-04", "開催", "12月27日〜1月4日"],
+    ["event", "2026-12-31", "2026-12-31", "開催", "12月31日"],
+    ["disruption", undefined, "2027-01-04", "影響", "1月4日まで"],
+    ["deadline", undefined, "2027-01-01", "締切", "1月1日"],
+    ["deadline", undefined, "2027-01-01T17:00:00Z", "締切", "1月1日 17:00"],
+    ["deadline", undefined, "2027-08-01", "締切", "2027年8月1日"],
+    ["effective", "2027-01-01", undefined, "開始", "1月1日から"],
+    ["alert", "2026-12-28T06:00:00Z", "2026-12-28T18:30:00Z", "警報", "12月28日 06:00〜18:30"],
+    ["alert", "2026-12-28T21:00:00Z", "2026-12-29T09:00:00Z", "警報", "12月28日 21:00〜29日 09:00"],
+  ])("formats %s %s to %s", (kind, start, end, label, text) => {
+    expect(formatKeyDate({ kind, start, end }, now)).toEqual({
+      label,
+      text,
+      ended: false,
+    });
   });
 
-  it("formats all 8 cases from the spec table", () => {
-    // Today, with a time
-    expect(formatDeadline("2026-12-23T21:00:00Z", "stated", now)).toBe(
-      "今日 21:00まで"
-    );
-    expect(formatDeadline("2026-12-23T21:00:00Z", "estimated", now)).toBe(
-      "今日 21:00ごろまで（目安）"
-    );
-    expect(formatDeadline("2026-12-23T21:00:00Z", "default", now)).toBe(
-      "今日 21:00ごろまで（目安）"
-    );
-
-    // Today, no time (next midnight 00:00 Dublin -> effective today)
-    expect(formatDeadline("2026-12-24T00:00:00Z", "stated", now)).toBe(
-      "今日まで"
-    );
-    expect(formatDeadline("2026-12-24T00:00:00Z", "estimated", now)).toBe(
-      "今日いっぱい（目安）"
-    );
-    expect(formatDeadline("2026-12-24T00:00:00Z", undefined, now)).toBe(
-      "今日いっぱい（目安）"
-    );
-
-    // Tomorrow or later, with a time
-    expect(formatDeadline("2026-12-24T18:00:00Z", "stated", now)).toBe(
-      "12月24日 18:00まで"
-    );
-    expect(formatDeadline("2026-12-24T18:00:00Z", "estimated", now)).toBe(
-      "12月24日 18:00ごろまで（目安）"
-    );
-
-    // Tomorrow or later, no time (midnight -> previous day)
-    expect(formatDeadline("2026-12-27T00:00:00Z", "stated", now)).toBe(
-      "12月26日まで"
-    );
-    expect(formatDeadline("2027-01-05T00:00:00Z", "estimated", now)).toBe(
-      "1月4日ごろまで（目安）"
-    );
+  it("returns null when there is no date to show", () => {
+    expect(formatKeyDate(undefined, now)).toBeNull();
+    expect(formatKeyDate({ kind: "unknown", end: "2026-12-29" }, now)).toBeNull();
+    expect(formatKeyDate({ kind: "closure" }, now)).toBeNull();
+    expect(formatKeyDate({ kind: "closure", end: "bad" }, now)).toBeNull();
+    expect(formatKeyDate({ kind: "closure", end: "2026-02-30" }, now)).toBeNull();
+    expect(formatKeyDate({ kind: "effective", end: "2026-12-29" }, now)).toBeNull();
   });
 
-  it("writes date directly and never uses 今日 for passed deadlines", () => {
-    // Earlier today (already passed)
-    expect(formatDeadline("2026-12-23T08:00:00Z", "stated", now)).toBe(
-      "12月23日 08:00まで"
-    );
-    expect(formatDeadline("2026-12-23T08:00:00Z", "estimated", now)).toBe(
-      "12月23日 08:00ごろまで（目安）"
-    );
-
-    // Yesterday, with a time
-    expect(formatDeadline("2026-12-22T18:00:00Z", "stated", now)).toBe(
-      "12月22日 18:00まで"
-    );
-    expect(formatDeadline("2026-12-22T18:00:00Z", "estimated", now)).toBe(
-      "12月22日 18:00ごろまで（目安）"
-    );
-
-    // Yesterday, no time (midnight of Dec 23 -> effective Dec 22)
-    expect(formatDeadline("2026-12-23T00:00:00Z", "stated", now)).toBe(
-      "12月22日まで"
-    );
-    expect(formatDeadline("2026-12-23T00:00:00Z", "estimated", now)).toBe(
-      "12月22日ごろまで（目安）"
-    );
-  });
-
-  it("handles Europe/Dublin daylight saving time (IST UTC+1) and transitions", () => {
-    // Spring forward 2026-03-29: next midnight is 2026-03-30 00:00 IST = 2026-03-29T23:00:00Z
-    const springNow = new Date("2026-03-29T10:00:00Z");
-    expect(formatDeadline("2026-03-29T23:00:00Z", "stated", springNow)).toBe(
-      "今日まで"
-    );
-    expect(formatDeadline("2026-03-29T23:00:00Z", "estimated", springNow)).toBe(
-      "今日いっぱい（目安）"
-    );
-    // Summer non-midnight: 2026-07-02T17:30:00Z = 2026-07-02 18:30 IST
-    expect(formatDeadline("2026-07-02T17:30:00Z", "stated", springNow)).toBe(
-      "7月2日 18:30まで"
-    );
-
-    // Autumn fall back 2026-10-25: next midnight is 2026-10-26 00:00 GMT = 2026-10-26T00:00:00Z
-    const octNow = new Date("2026-10-24T10:00:00Z");
-    expect(formatDeadline("2026-10-26T00:00:00Z", "stated", octNow)).toBe(
-      "10月25日まで"
-    );
-    // Day before autumn fall back: 2026-10-24T23:00:00Z = 2026-10-25 00:00 IST -> Oct 24 (today)
-    expect(formatDeadline("2026-10-24T23:00:00Z", "estimated", octNow)).toBe(
-      "今日いっぱい（目安）"
-    );
-  });
-
-  it("uses Europe/Dublin time even when Tokyo is already on the next day/year", () => {
-    // 2026-12-31T23:30:00Z is 2026-12-31 23:30 in Dublin, 2027-01-01 08:30 in Tokyo.
-    const dublinNewYearsEve = new Date("2026-12-31T23:30:00Z");
+  it("ignores reversed start bounds and supports default now", () => {
     expect(
-      formatDeadline("2027-01-01T00:00:00Z", "stated", dublinNewYearsEve)
-    ).toBe("今日まで");
+      formatKeyDate({ kind: "closure", start: "2026-12-30", end: "2026-12-29" }, now)?.text
+    ).toBe("12月29日まで");
     expect(
-      formatDeadline("2027-01-01T00:00:00Z", "estimated", dublinNewYearsEve)
-    ).toBe("今日いっぱい（目安）");
+      formatKeyDate(
+        { kind: "alert", start: "2026-12-28T18:30:00Z", end: "2026-12-28T06:00:00Z" },
+        now
+      )?.text
+    ).toBe("12月28日 06:00");
+    expect(formatKeyDate({ kind: "effective", start: "2027-01-01" })?.label).toBe("開始");
+  });
+
+  it("marks dates that have passed in Dublin", () => {
+    const end = "2026-12-29";
+    const ended = (at: string) =>
+      formatKeyDate({ kind: "closure", end }, new Date(at))?.ended;
+    expect(ended("2026-12-29T23:59:00Z")).toBe(false);
+    expect(ended("2026-12-30T00:00:00Z")).toBe(true);
     expect(
-      formatDeadline("2027-01-02T00:00:00Z", "stated", dublinNewYearsEve)
-    ).toBe("1月1日まで");
+      formatKeyDate({ kind: "alert", end: "2026-12-27T09:00:00Z" }, now)?.ended
+    ).toBe(true);
+  });
+
+  it("uses Dublin summer time", () => {
+    const summer = new Date("2026-07-01T09:00:00Z");
+    expect(
+      formatKeyDate({ kind: "alert", end: "2026-07-02T17:30:00Z" }, summer)?.text
+    ).toBe("7月2日 18:30まで");
   });
 });
 

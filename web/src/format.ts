@@ -1,4 +1,4 @@
-import type { NewsCategory, PriorityLevel } from "./types";
+import type { KeyDate, NewsCategory, PriorityLevel } from "./types";
 
 export const ACTIVE_NEWS_ID = "__active__";
 export const ALL_EDITIONS_ID = "__all__";
@@ -127,65 +127,126 @@ function getWeekdayJa(year: number, month: number, day: number): string {
   return WEEKDAYS_JA[getWeekdayIndex(year, month, day)] ?? "";
 }
 
-/**
- * Formats an item's deadline in Europe/Dublin time.
- * Midnight (00:00:00) represents the start of the day after the last valid day,
- * so the previous calendar day is used without a time. Passed deadlines always
- * show their calendar date and never "今日".
- */
-export function formatDeadline(
-  validUntil?: string,
-  validityBasis?: string,
-  now = new Date()
-): string {
-  if (!validUntil) return "";
-  const date = new Date(validUntil);
-  if (Number.isNaN(date.getTime())) return "";
+const KEY_DATE_LABELS: ReadonlyMap<string, string> = new Map([
+  ["deadline", "締切"],
+  ["closure", "休業"],
+  ["disruption", "影響"],
+  ["event", "開催"],
+  ["alert", "警報"],
+  ["effective", "開始"],
+]);
 
-  const p = getDublinParts(date);
-  const isMidnight = p.hour === 0 && p.minute === 0 && p.second === 0;
-  let effective: DublinDateParts;
-  let hasTime = false;
-  let timeLabel = "";
+const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-  if (isMidnight) {
-    // 12 hours before Dublin midnight is always noon of the previous Dublin date,
-    // even across 23-hour spring-forward or 25-hour fall-back DST days.
-    const prev = getDublinParts(new Date(date.getTime() - 12 * 60 * 60 * 1000));
-    effective = { year: prev.year, month: prev.month, day: prev.day };
-  } else {
-    effective = { year: p.year, month: p.month, day: p.day };
-    hasTime = true;
-    const hh = String(p.hour).padStart(2, "0");
-    const mm = String(p.minute).padStart(2, "0");
-    timeLabel = `${hh}:${mm}`;
-  }
+/** Beyond this distance a month and day alone could be read as the wrong year. */
+const SHOW_YEAR_AFTER_DAYS = 180;
 
+interface KeyDateBound extends DublinDateParts {
+  serial: number;
+  /** "HH:MM", or empty for a whole day. */
+  time: string;
+  passed: boolean;
+}
+
+export interface KeyDateText {
+  label: string;
+  text: string;
+  ended: boolean;
+}
+
+function parseKeyDateBound(
+  raw: string | undefined,
+  now: Date
+): KeyDateBound | null {
+  if (!raw) return null;
   const today = getDublinToday(now);
-  const isPassed = date.getTime() < now.getTime();
-  const isToday =
-    !isPassed &&
-    effective.year === today.year &&
-    effective.month === today.month &&
-    effective.day === today.day;
-  const isStated = validityBasis === "stated";
-
-  if (isToday) {
-    if (hasTime) {
-      return isStated
-        ? `今日 ${timeLabel}まで`
-        : `今日 ${timeLabel}ごろまで（目安）`;
+  const todaySerial = dateSerial(today.year, today.month, today.day);
+  const match = DATE_ONLY_RE.exec(raw);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const utc = new Date(Date.UTC(year, month - 1, day));
+    if (
+      utc.getUTCFullYear() !== year ||
+      utc.getUTCMonth() + 1 !== month ||
+      utc.getUTCDate() !== day
+    ) {
+      return null;
     }
-    return isStated ? "今日まで" : "今日いっぱい（目安）";
+    const serial = dateSerial(year, month, day);
+    return { year, month, day, serial, time: "", passed: serial < todaySerial };
   }
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return null;
+  const p = getDublinParts(date);
+  const hh = String(p.hour).padStart(2, "0");
+  const mm = String(p.minute).padStart(2, "0");
+  return {
+    year: p.year,
+    month: p.month,
+    day: p.day,
+    serial: dateSerial(p.year, p.month, p.day),
+    time: `${hh}:${mm}`,
+    passed: date.getTime() <= now.getTime(),
+  };
+}
 
-  const dateLabel = `${effective.month}月${effective.day}日`;
-  if (hasTime) {
-    return isStated
-      ? `${dateLabel} ${timeLabel}まで`
-      : `${dateLabel} ${timeLabel}ごろまで（目安）`;
+function formatBound(b: KeyDateBound, now: Date, omitMonth = false): string {
+  const today = getDublinToday(now);
+  const distance = Math.abs(
+    b.serial - dateSerial(today.year, today.month, today.day)
+  );
+  const year =
+    b.year !== today.year && distance > SHOW_YEAR_AFTER_DAYS
+      ? `${b.year}年`
+      : "";
+  const day = omitMonth ? `${b.day}日` : `${year}${b.month}月${b.day}日`;
+  return b.time ? `${day} ${b.time}` : day;
+}
+
+/**
+ * Formats the date an article states, with a label for what the date means.
+ * Returns null when there is no such date: validUntil is never used here because
+ * it only says when the item leaves the active list.
+ */
+export function formatKeyDate(
+  keyDate?: KeyDate,
+  now = new Date()
+): KeyDateText | null {
+  const label = KEY_DATE_LABELS.get(keyDate?.kind ?? "");
+  if (!keyDate || !label) return null;
+  const start = parseKeyDateBound(keyDate.start, now);
+  const end = parseKeyDateBound(keyDate.end, now);
+
+  if (keyDate.kind === "effective") {
+    return start
+      ? { label, text: `${formatBound(start, now)}から`, ended: false }
+      : null;
   }
-  return isStated ? `${dateLabel}まで` : `${dateLabel}ごろまで（目安）`;
+  if (!end) return null;
+
+  const ended = end.passed;
+  if (keyDate.kind === "deadline") {
+    return { label, text: formatBound(end, now), ended };
+  }
+  if (!start || start.serial > end.serial) {
+    return { label, text: `${formatBound(end, now)}まで`, ended };
+  }
+  if (start.serial === end.serial) {
+    const isTimedRange =
+      start.time !== "" && end.time !== "" && start.time < end.time;
+    const text = isTimedRange
+      ? `${formatBound(start, now)}〜${end.time}`
+      : formatBound(end, now);
+    return { label, text, ended };
+  }
+  const sameMonth = start.year === end.year && start.month === end.month;
+  return {
+    label,
+    text: `${formatBound(start, now)}〜${formatBound(end, now, sameMonth)}`,
+    ended,
+  };
 }
 
 function parseEditionId(

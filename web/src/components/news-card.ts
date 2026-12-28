@@ -2,7 +2,7 @@ import { LitElement, html, nothing, svg, unsafeCSS } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import {
   CATEGORY_LABELS,
-  formatDeadline,
+  formatKeyDate,
   isSafeHttpUrl,
   normalizeCategory,
 } from "../format";
@@ -67,6 +67,17 @@ export class NewsCard extends LitElement {
     `;
   }
 
+  private renderKeyDate(item: DisplayNewsItem) {
+    const keyDate = formatKeyDate(item.keyDate, this.now);
+    if (!keyDate) return nothing;
+    return html`
+      <span class="key-date">
+        <span class="key-date-label">${keyDate.label}</span>
+        ${keyDate.text}${keyDate.ended ? "（終了）" : nothing}
+      </span>
+    `;
+  }
+
   override render() {
     const item = this.item;
     if (!item) {
@@ -74,11 +85,7 @@ export class NewsCard extends LitElement {
     }
 
     const headline = item.headline || "(無題)";
-    const deadlineText = formatDeadline(
-      item.validUntil,
-      item.validityBasis,
-      this.now
-    );
+    const keyDate = this.renderKeyDate(item);
 
     if (this.featured) {
       const lead = item.lead ?? "";
@@ -90,7 +97,7 @@ export class NewsCard extends LitElement {
           <h3>${headline}</h3>
           ${hasCopy ? html`<p>${lead}${detail}</p>` : nothing}
           <div class="meta">
-            ${deadlineText ? html`<span>${deadlineText}</span>` : nothing}
+            ${keyDate}
             ${this.renderSourceLink(item)}
           </div>
         </article>
@@ -107,7 +114,7 @@ export class NewsCard extends LitElement {
             ${item.lead ? html`<p class="lead">${item.lead}</p>` : nothing}
             <div class="meta">
               <span>${CATEGORY_LABELS[catKey]}</span>
-              ${deadlineText ? html`<span>${deadlineText}</span>` : nothing}
+              ${keyDate}
             </div>
           </div>
           ${ARROW_SVG}
