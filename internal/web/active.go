@@ -25,12 +25,23 @@ type activeNewsResponse struct {
 // filterActiveItems builds a fresh slice of items whose ValidUntil is strictly
 // after now, deduplicated by URL (or item ID when URL is empty) keeping the
 // newest edition, and sorted by priority ascending then earliest ValidUntil.
-// Cached editions are shared across requests and are never modified.
+// Retired items are skipped, and an item whose first period has ended is shown
+// with its next one. Cached editions are shared across requests and are never modified.
 func filterActiveItems(editions []firestore.Edition, now time.Time) []ActiveItem {
+	retired := make(map[string]bool)
+	for _, ed := range editions {
+		for _, key := range ed.Retired {
+			retired[key] = true
+		}
+	}
 	byKey := make(map[string]ActiveItem)
 	for _, ed := range editions {
 		for _, it := range ed.Items {
-			if it.ValidUntil == nil || !it.ValidUntil.After(now) {
+			if retired[ed.EditionID+"/"+it.ID] {
+				continue
+			}
+			it, ok := currentPeriod(it, now)
+			if !ok {
 				continue
 			}
 			key := it.URL
@@ -72,6 +83,26 @@ func filterActiveItems(editions []firestore.Edition, now time.Time) []ActiveItem
 		return a.ID < b.ID
 	})
 	return items
+}
+
+// currentPeriod returns it with the text and dates of its first period that has
+// not ended at now, or false when every period has ended.
+func currentPeriod(it firestore.Item, now time.Time) (firestore.Item, bool) {
+	if it.ValidUntil == nil {
+		return it, false
+	}
+	if it.ValidUntil.After(now) {
+		return it, true
+	}
+	for _, fu := range it.FollowUps {
+		if fu.ValidUntil.After(now) {
+			until := fu.ValidUntil
+			it.Headline, it.Lead, it.Detail = fu.Headline, fu.Lead, fu.Detail
+			it.ValidUntil, it.KeyDate = &until, fu.KeyDate
+			return it, true
+		}
+	}
+	return it, false
 }
 
 func isNewerEdition(a, b ActiveItem) bool {

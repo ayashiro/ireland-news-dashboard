@@ -10,6 +10,13 @@ export type PriorityLevel = 1 | 2 | 3 | 4;
 
 export type ValidityBasis = "stated" | "estimated" | "default";
 
+/** Start and end are Dublin dates ("YYYY-MM-DD", inclusive) or ISO timestamps. */
+export interface KeyDate {
+  kind: string;
+  start?: string;
+  end?: string;
+}
+
 export interface NewsItem {
   id: string;
   priority: number;
@@ -22,6 +29,7 @@ export interface NewsItem {
   detail: string;
   validUntil?: string;
   validityBasis?: ValidityBasis | string;
+  keyDate?: KeyDate;
 }
 
 export interface DisplayNewsItem extends NewsItem {

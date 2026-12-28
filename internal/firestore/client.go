@@ -28,36 +28,58 @@ const (
 
 // Edition represents one collected news edition stored at editions/{editionId}.
 type Edition struct {
-	EditionID      string    `json:"editionId"`
-	Status         string    `json:"status"`
-	CreatedAt      time.Time `json:"createdAt"`
-	WindowStart    time.Time `json:"windowStart"`
-	WindowEnd      time.Time `json:"windowEnd"`
-	Provider       string    `json:"provider"`
-	Model          string    `json:"model"`
-	InputTokens    int64     `json:"inputTokens"`
-	OutputTokens   int64     `json:"outputTokens"`
-	ThinkingTokens int64     `json:"thinkingTokens"`
-	SearchQueries  []string  `json:"searchQueries"`
-	Attempts       int64     `json:"attempts"`
+	EditionID      string     `json:"editionId"`
+	Status         string     `json:"status"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	WindowStart    time.Time  `json:"windowStart"`
+	WindowEnd      time.Time  `json:"windowEnd"`
+	Provider       string     `json:"provider"`
+	Model          string     `json:"model"`
+	InputTokens    int64      `json:"inputTokens"`
+	OutputTokens   int64      `json:"outputTokens"`
+	ThinkingTokens int64      `json:"thinkingTokens"`
+	SearchQueries  []string   `json:"searchQueries"`
+	Attempts       int64      `json:"attempts"`
 	Items          []Item     `json:"items"`
 	MaxValidUntil  *time.Time `json:"maxValidUntil,omitempty"`
-	ExpireAt       time.Time  `json:"expireAt"`
+	// Retired lists "editionId/itemId" of older items this edition hides.
+	Retired  []string  `json:"retired,omitempty"`
+	ExpireAt time.Time `json:"expireAt"`
 }
 
 // Item represents a single news entry inside an edition.
 type Item struct {
-	ID          string `json:"id"`
-	Priority    int64  `json:"priority"`
-	Category    string `json:"category"`
-	Source      string `json:"source"`
-	URL         string `json:"url"`
-	URLVerified bool   `json:"urlVerified"`
+	ID            string     `json:"id"`
+	Priority      int64      `json:"priority"`
+	Category      string     `json:"category"`
+	Source        string     `json:"source"`
+	URL           string     `json:"url"`
+	URLVerified   bool       `json:"urlVerified"`
 	Headline      string     `json:"headline"`
 	Lead          string     `json:"lead"`
 	Detail        string     `json:"detail"`
 	ValidUntil    *time.Time `json:"validUntil,omitempty"`
 	ValidityBasis string     `json:"validityBasis,omitempty"`
+	KeyDate       *KeyDate   `json:"keyDate,omitempty"`
+	FollowUps     []FollowUp `json:"followUps,omitempty"`
+}
+
+// FollowUp is a later period of an item. It takes the item's place when the
+// period before it ends.
+type FollowUp struct {
+	Headline   string    `json:"headline"`
+	Lead       string    `json:"lead"`
+	Detail     string    `json:"detail"`
+	ValidUntil time.Time `json:"validUntil"`
+	KeyDate    *KeyDate  `json:"keyDate,omitempty"`
+}
+
+// KeyDate is the date shown on a news item. Start and End are Dublin calendar
+// dates ("YYYY-MM-DD", inclusive) or RFC 3339 UTC timestamps.
+type KeyDate struct {
+	Kind  string `json:"kind"`
+	Start string `json:"start,omitempty"`
+	End   string `json:"end,omitempty"`
 }
 
 // EditionIndexEntry is the lightweight form of an edition used by the calendar.
@@ -414,6 +436,11 @@ func decodeEdition(fields map[string]value) (Edition, error) {
 			e.SearchQueries = append(e.SearchQueries, *v.StringValue)
 		}
 	}
+	for _, v := range d.arr("retired") {
+		if v.StringValue != nil {
+			e.Retired = append(e.Retired, *v.StringValue)
+		}
+	}
 	e.Items = []Item{}
 	for i, v := range d.arr("items") {
 		if v.MapValue == nil {
@@ -436,6 +463,8 @@ func decodeEdition(fields map[string]value) (Edition, error) {
 			Detail:        id.str("detail"),
 			ValidUntil:    validUntil,
 			ValidityBasis: id.str("validityBasis"),
+			KeyDate:       id.keyDate("keyDate"),
+			FollowUps:     id.followUps("followUps"),
 		})
 	}
 	return e, err
@@ -506,6 +535,38 @@ func (d decoder) time(k string) time.Time {
 		d.fail(k, "timestamp")
 	}
 	return t
+}
+
+func (d decoder) keyDate(k string) *KeyDate {
+	v, ok := d.f[k]
+	if !ok || v.NullValue != nil {
+		return nil
+	}
+	if v.MapValue == nil {
+		d.fail(k, "map")
+		return nil
+	}
+	kd := decoder{f: v.MapValue.Fields, err: d.err}
+	return &KeyDate{Kind: kd.str("kind"), Start: kd.str("start"), End: kd.str("end")}
+}
+
+func (d decoder) followUps(k string) []FollowUp {
+	var out []FollowUp
+	for _, v := range d.arr(k) {
+		if v.MapValue == nil {
+			d.fail(k, "array of maps")
+			return nil
+		}
+		fd := decoder{f: v.MapValue.Fields, err: d.err}
+		out = append(out, FollowUp{
+			Headline:   fd.str("headline"),
+			Lead:       fd.str("lead"),
+			Detail:     fd.str("detail"),
+			ValidUntil: fd.time("validUntil"),
+			KeyDate:    fd.keyDate("keyDate"),
+		})
+	}
+	return out
 }
 
 func (d decoder) arr(k string) []value {
